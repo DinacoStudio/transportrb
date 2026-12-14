@@ -331,10 +331,10 @@ export function RoutePanel({
         {!vehicle && (
           <div className={'no-gps ' + (selected ? 'lost' : '')}>
             <Radio size={15} />
-            {selected
-              ? 'Автобус перестал передавать данные'
-              : missing
-                ? 'GPS временно недоступен'
+            {failed
+              ? 'Портал не передал координаты автобусов'
+              : selected
+                ? 'Автобус перестал передавать данные'
                 : 'Нет GPS в этом направлении'}
           </div>
         )}

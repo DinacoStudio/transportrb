@@ -165,12 +165,14 @@ export function TransitMap(p: Props) {
       const line = race.path.length ? race.path : race.stops
       L.polyline(line, {
         weight: 10,
+        dashArray: race.path.length ? undefined : '8 12',
         color: p.dark ? '#101b38' : 'white',
         opacity: 0.94,
         interactive: false,
       }).addTo(group)
       L.polyline(line, {
         weight: 6,
+        dashArray: race.path.length ? undefined : '8 12',
         color: p.dark ? '#619bff' : '#2863ff',
         opacity: 1,
         interactive: false,
@@ -385,8 +387,10 @@ export function TransitMap(p: Props) {
       {active && (
         <div className="map-info">
           <Radio size={17} />
-          {p.offline
-            ? 'Нет связи с порталом'
+          {!p.race?.path.length
+            ? 'Схема по остановкам'
+            : p.offline
+            ? 'Портал не отвечает'
             : active.length
               ? 'На линии в эту сторону · ' + active.length
               : 'Нет GPS в этом направлении'}

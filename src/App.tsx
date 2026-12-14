@@ -31,6 +31,7 @@ import {
   norm,
   plan,
   pretty,
+  stopDiagram,
   stopName,
   useApi,
   type Choice,
@@ -117,7 +118,11 @@ export default function App() {
   const live = useApi<Unit[]>('live', 15000, rev)
   const fleet = useApi<Unit[]>(choice ? 'fleet/' + choice.route : undefined, 15000, rev)
   const route = useApi<Detail>(choice ? 'route/' + choice.route : undefined, 0, rev)
-  const detail = route.data ?? (choice?.route === '273' ? fallback : undefined)
+  const detail = useMemo(() => {
+    if (!choice || route.data) return route.data
+    return choice.route === '273' ? fallback : stopDiagram(all, choice.route)
+  }, [all, route.data, choice?.route])
+  const noPositions = !!live.error && (!choice || !!fleet.error)
   const vehicles = live.data || []
   const selectedUnits = fleet.data?.length ? fleet.data : vehicles.filter((v) => v.route === choice?.route)
   const race =
@@ -630,7 +635,7 @@ export default function App() {
           autoStop={!choice.stop}
           share={share}
           stopPage={openStop}
-          failed={!!fleet.error}
+          failed={noPositions}
           showUnit={showUnit}
         />
       ) : route.loading ? (
@@ -705,8 +710,8 @@ export default function App() {
             setTimeout(() => animate(false), 850)
           }}
         >
-          <i className={live.error ? 'bad' : ''} />
-          {live.error ? 'Нет связи' : live.at ? 'Обновлено в ' + clock(live.at) : 'Обновление'}
+          <i className={noPositions ? 'bad' : ''} />
+          {noPositions ? 'GPS недоступен' : (live.at || fleet.at) ? 'Обновлено в ' + clock((live.at || fleet.at)!) : 'Обновление'}
           <RefreshCw className={justUpdated ? 'spin' : ''} size={16} />
         </button>
       </header>
@@ -733,7 +738,7 @@ export default function App() {
           stops={all.stops}
           center={setCenter}
           onUnit={showUnit}
-          offline={!!fleet.error}
+          offline={noPositions}
           onStop={(s) => {
             if (choice) choose({ ...choice, stop: s.id })
             else openStop(s)

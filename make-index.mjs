@@ -39,3 +39,14 @@ for (const r of [...catalog].sort((a, b) => parseInt(b.num) - parseInt(a.num))) 
 writeFileSync(temp, JSON.stringify(index))
 renameSync(temp, file)
 console.log('Индекс сохранён', file, 'Пропущено', missing)
+if (region === 'all') {
+  const list = (await read('getOkatoList')).map((o) => ({ id: o.ok_id, name: o.ok_title.replace(/^г\.\s*/, '') }))
+  const regions = {}
+  for (const { id } of list) {
+    const [center] = await read('getRegionCenter', { ok_id: id })
+    const ids = (await routes(id)).map((r) => r.id)
+    regions[id] = { lat: +center.centerLat, lng: +center.centerLong, ids }
+    await pause(900)
+  }
+  writeFileSync('data/regions.json', JSON.stringify({ list, regions }))
+}

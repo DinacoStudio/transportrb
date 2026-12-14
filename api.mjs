@@ -1,4 +1,5 @@
-import { read, routes, route, shape, unit } from './transport.mjs'
+import { read, route, shape, unit } from './transport.mjs'
+import districts from './data/regions.json' with { type: 'json' }
 
 const cache = new Map()
 export function cached(key, ttl, load) {
@@ -18,13 +19,6 @@ export function cached(key, ttl, load) {
   )
   return entry.value
 }
-async function region(ok_id) {
-  const [catalog, places] = await Promise.all([routes(ok_id), read('getRegionCenter', { ok_id })])
-  const lat = +places[0]?.centerLat,
-    lng = +places[0]?.centerLong
-  if (!Number.isFinite(lat + lng)) throw new Error('Нет центра района')
-  return { lat, lng, catalog }
-}
 export const api = async ({ pathname, searchParams: q }, loadDirectory) => {
   const [, , resource, id] = pathname.split('/')
   if (resource === 'directory')
@@ -37,10 +31,7 @@ export const api = async ({ pathname, searchParams: q }, loadDirectory) => {
     return cached(resource, 12, async () =>
       (await read('getUnitsInRect', { minlat: 51, maxlat: 57, minlong: 53, maxlong: 61 })).map(unit),
     )
-  if (resource === 'regions')
-    return cached(resource, 86400, async () =>
-      (await read('getOkatoList')).map((o) => ({ id: o.ok_id, name: o.ok_title.replace(/^г\.\s*/, '') })),
-    )
+  if (resource === 'regions') return districts.list
   if (resource === 'vehicle' && /^[\d-]{1,22}$/.test(id)) {
     return cached(pathname, 12, async () =>
       (await read('getUnitArrive', { u_id: id })).map((a) => ({
@@ -54,8 +45,13 @@ export const api = async ({ pathname, searchParams: q }, loadDirectory) => {
   if (!/^\d{1,10}$/.test(id)) return
   const mr_id = id
   switch (resource) {
-    case 'region':
-      return cached(pathname, 1800, () => region(id))
+    case 'region': {
+      const region = districts.regions[id]
+      if (!region) return
+      const { lat, lng, ids } = region
+      const { catalog } = await api({ pathname: '/api/directory' }, loadDirectory)
+      return { lat, lng, catalog: catalog.filter((route) => ids.includes(route.id)) }
+    }
     case 'forecast':
       return cached(pathname, 12, async () =>
         (await read('getStopArrive', { st_id: id })).map((a) => ({

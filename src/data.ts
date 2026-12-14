@@ -20,6 +20,18 @@ export type Unit = Point & {
   accessible: boolean
 }
 export type Directory = { catalog: Route[]; lines: Record<string, [string, ...number[]][]>; stops: Stop[] }
+export function stopDiagram(directory: Directory, id: string): Detail | undefined {
+  const route = directory.catalog.find((r) => r.id === id)
+  const lines = directory.lines[id]
+  if (!route || !lines?.length) return
+  const points = new Map(directory.stops.map((s) => [+s.id, s]))
+  const races = lines.flatMap(([code, ...ids]): Race[] => {
+    const stops = ids.map((i) => points.get(i)).filter((s): s is Stop => !!s)
+    if (stops.length < 2) return []
+    return [{ code, from: stops[0].name, to: stops[stops.length - 1].name, stops, path: [] }]
+  })
+  if (races.length) return { ...route, races }
+}
 export type Arrival = { time: string; now: string }
 export type Forecast = Arrival & {
   route: string
