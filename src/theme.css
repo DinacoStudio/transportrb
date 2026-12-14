@@ -1,0 +1,291 @@
+.theme-toggle {
+  position: absolute;
+  top: var(--gap);
+  right: calc(var(--gap) + 58px);
+  width: 47px;
+  height: 47px;
+  box-shadow: var(--shadow);
+  border-radius: 15px;
+  display: grid;
+  place-items: center;
+  color: #245ffd;
+  background: white;
+  z-index: 3;
+}
+.where {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding-top: 9px;
+}
+.where button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 730;
+  text-align: left;
+}
+.where button[aria-pressed='true'],
+.where .near-stop {
+  color: #007968;
+}
+.where .near-stop {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+}
+.my-location {
+  display: grid;
+  place-items: center;
+}
+.my-location i {
+  position: absolute;
+  border: 3px solid white;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #00aa92;
+  box-shadow:
+    0 0 0 8px #0bdabc42,
+    0 2px 6px #05142366;
+}
+.my-location span {
+  width: max-content;
+  position: absolute;
+  bottom: 22px;
+  padding: 5px 10px;
+  color: white;
+  background: #007e6c;
+  box-shadow: 0 2px 7px #02161c40;
+  border-radius: 9px;
+  font-weight: 800;
+  font-size: 13px;
+}
+.tools .nav-locate[aria-pressed='true'] {
+  background: #087e70;
+  color: #fff;
+}
+@media (max-width: 760px) {
+  .theme-toggle {
+    top: calc(var(--search) + 15px);
+    right: 62px;
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+  }
+  .size2 .theme-toggle {
+    display: none;
+  }
+  .where {
+    padding-top: 6px;
+  }
+  .where button {
+    font-size: 13px;
+  }
+  .where + .no-gps {
+    margin-top: 3px;
+  }
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  color: #f0f4fc;
+  background: #141d2e;
+  --panel: #151e30;
+  --raised: #1e2a41;
+  --strong: #f4f7ff;
+  --secondary: #c1cde0;
+  --blue: #83b0ff;
+  --muted: #a3b3cb;
+  --edge: #2b384f;
+  --tint: #213555;
+  --shadow: 0 6px 26px #05091440, 0 1px 5px #02051040, 0 0 0 1px #8ca3ce20;
+}
+[data-theme='dark'] .map {
+  background: #192637;
+}
+[data-theme='dark']
+  :is(
+    header,
+    .searchbox,
+    .card,
+    .tools > button,
+    .tools > div,
+    .map-info,
+    .map-failed,
+    .tabs,
+    .options,
+    .theme-toggle,
+    nav button.active
+  ) {
+  background: var(--panel);
+}
+[data-theme='dark'] header {
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 4px 16px #0a111f25;
+}
+[data-theme='dark'] .theme-toggle {
+  color: #ffd282;
+}
+[data-theme='dark']
+  :is(
+    .icon,
+    .refresh,
+    .refresh svg,
+    .map-info,
+    .searchbox,
+    .tools button,
+    .search-btn,
+    .sub,
+    nav button,
+    .category,
+    .no-gps,
+    .tabs button,
+    h3,
+    .timeline time,
+    .empty,
+    .select-stop svg:last-of-type
+  ) {
+  color: var(--secondary);
+}
+[data-theme='dark']
+  :is(
+    .back,
+    .select-stop strong,
+    .searchbox input,
+    .options,
+    .field input,
+    .list-row button strong,
+    .journey strong
+  ) {
+  color: var(--strong);
+}
+[data-theme='dark']
+  :is(
+    .build,
+    .times span,
+    .switch,
+    .circle,
+    .inputs > button,
+    .filter-bar .on,
+    .day-picker .on,
+    .tabs small,
+    .live-filter.on,
+    nav button.active,
+    .timeline .chosen
+  ) {
+  background: var(--tint);
+  color: var(--blue);
+}
+[data-theme='dark'] :is(.tabs button.on, .timeline .chosen time, .tools .nav-locate, .select-stop) {
+  color: var(--blue);
+}
+[data-theme='dark'] .tools .nav-locate[aria-pressed='true'] {
+  color: white;
+  background: #047a6c;
+}
+[data-theme='dark'] .directions {
+  background: #346ff8;
+}
+[data-theme='dark'] .eta {
+  background: linear-gradient(112deg, #20375d, #1c2f50);
+  box-shadow: inset 0 0 0 1px #75a8ff18;
+  --accent: #94bdff;
+}
+[data-theme='dark'] .source-tag,
+[data-theme='dark'] .eta-metrics small {
+  color: #c1d5f3;
+}
+[data-theme='dark'] .eta-metrics button {
+  background: #ffffff12;
+}
+[data-theme='dark'] .eta.online {
+  background: #133a39;
+  --accent: #63e2bc;
+}
+[data-theme='dark']
+  :is(.where button[aria-pressed='true'], .online .source-tag, .vehicle-link, .online .select-stop, .green) {
+  color: #68dfc2 !important;
+}
+[data-theme='dark'] .handle i {
+  background: #46536b;
+}
+[data-theme='dark'] .scroll {
+  scrollbar-color: #40506a transparent;
+}
+[data-theme='dark'] :is(.track i, .small-stop i, .station-dot i, .major-stop span) {
+  background: var(--panel);
+}
+[data-theme='dark'] :is(.first, .last, .chosen) .track i {
+  border-color: var(--panel);
+  background: #699bff;
+}
+[data-theme='dark'] .chosen .track i {
+  box-shadow:
+    0 0 0 2px var(--blue),
+    0 0 0 6px #608aff40;
+}
+[data-theme='dark'] .major-stop span {
+  color: #f5f8ff;
+  box-shadow: var(--shadow);
+}
+[data-theme='dark'] .major-stop.active span {
+  color: #99c1ff;
+}
+[data-theme='dark'] .major-stop i {
+  border-color: #18233a;
+}
+[data-theme='dark'] .station-dot i {
+  color: #99bfff;
+  border-color: #587bb3;
+}
+[data-theme='dark'] .type1 {
+  --accent: #3572f2;
+}
+[data-theme='dark'] .vehicle div {
+  border-color: #cadbff;
+}
+[data-theme='dark'] .vehicle.secondary {
+  --accent: #0b867a;
+}
+[data-theme='dark'] .chips i {
+  background: color-mix(in srgb, var(--accent) 25%, var(--panel));
+  color: color-mix(in srgb, var(--accent) 40%, white);
+}
+[data-theme='dark'] :is(.filter-bar button, .day-picker button, .live-filter, .field, .times .past):not(.on) {
+  background: var(--raised);
+}
+[data-theme='dark'] .heart.active {
+  color: #ff7491;
+}
+[data-theme='dark'] :is(.refresh i, .live-filter i) {
+  box-shadow: 0 0 0 3px #30cd8f22;
+}
+[data-theme='dark'] .credits {
+  background: #121c2dd9;
+  color: #b1c2de;
+}
+[data-theme='dark'] nav button.active {
+  color: #99bdff;
+}
+@media (max-width: 760px) {
+  [data-theme='dark'] header .refresh {
+    background: var(--panel);
+    color: var(--secondary);
+  }
+}
+[data-theme='dark'] .toast {
+  background: #ecf2ff;
+  color: #152238;
+}
+@media (hover: hover) {
+  [data-theme='dark']
+    :is(.icon, .tools button, .timeline button, .options button, nav button, .list-row, .theme-toggle):hover {
+    background: #243655;
+    color: #a1c3ff;
+  }
+}

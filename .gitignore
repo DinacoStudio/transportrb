@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.playwright-mcp/
+.check/
+*.tsbuildinfo
+*.log
+data/*.tmp
+sites/
+.vercel/
+.env*
+wifi.png
+mobile.png
+qr-vercel.png

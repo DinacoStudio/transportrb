@@ -1,0 +1,26 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/gateway.js": {
+      "includeFiles": "data/all.json",
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    { "source": "/map/:z/:x/:y", "destination": "/api/gateway?endpoint=tile&z=:z&x=:x&y=:y" },
+    { "source": "/api/:endpoint/:entry", "destination": "/api/gateway?endpoint=:endpoint&entry=:entry" },
+    { "source": "/api/:endpoint", "destination": "/api/gateway?endpoint=:endpoint" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "Permissions-Policy", "value": "geolocation=(self)" },
+        { "key": "Referrer-Policy", "value": "same-origin" }
+      ]
+    }
+  ]
+}
