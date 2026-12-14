@@ -139,6 +139,66 @@ test('Нет машины — плановое время. Прогноз при
   await p.getByLabel('Моя остановка').selectOption('2481')
   await p.locator('.eta-metrics small', { hasText: '06:42' }).waitFor()
 })
+test('Один GPS-маркер плавно проходит между точками и останавливается на последней', async (t) => {
+  const p = await phone(t)
+  let step = 0
+  await p.route('**/api/**', async (r) => {
+    const path = new URL(r.request().url()).pathname
+    if (path === '/api/fleet/273') {
+      return r.fulfill({
+        json: [
+          {
+            id: '1-999',
+            num: '595',
+            type: 1,
+            code: 'A',
+            route: '273',
+            plate: 'TEST',
+            to: 'Уфа',
+            speed: 36,
+            lat: 54.55,
+            lng: 54.02 + step * 0.0007,
+            course: step ? 10 : 350,
+            time: ['12:00:00', '12:00:05', '12:00:10'][step],
+          },
+        ],
+      })
+    }
+    if (/^\/api\/(live|forecast|schedule|vehicle)/.test(path)) return r.fulfill({ json: [] })
+    await r.continue()
+  })
+  await ready(p)
+  await click(p, 'На карте')
+  const marker = p.locator('.vehicle.current')
+  const original = await marker.elementHandle()
+  await p.waitForTimeout(300)
+  const box = await marker.locator('div').boundingBox()
+  const x = () => original.evaluate((el) => (el.isConnected ? new DOMMatrix(el.style.transform).m41 : null))
+  const start = await x()
+  step = 1
+  await click(p, 'Обновить данные')
+  await p.locator('.fleet small', { hasText: '12:00:05' }).waitFor()
+  await p.waitForTimeout(1300)
+  const mid = await x()
+  assert.ok(mid > start)
+  assert.ok(Math.abs((await marker.locator('div').boundingBox()).x - box.x) < 6)
+  assert.match(await marker.locator('em').getAttribute('style'), /370deg/)
+  await click(p, 'Обновить данные')
+  await p.waitForTimeout(3800)
+  const end = await x()
+  assert.ok(end > mid)
+  await p.waitForTimeout(600)
+  assert.equal(await x(), end)
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  step = 2
+  await click(p, 'Обновить данные')
+  await p.locator('.fleet small', { hasText: '12:00:10' }).waitFor()
+  await p.waitForTimeout(200)
+  const immediate = await x()
+  assert.ok(immediate > end)
+  await p.waitForTimeout(400)
+  assert.equal(await x(), immediate)
+})
 test('Межгород и городской транспорт в браузере', async (t) => {
   const p = await phone(t)
   await ready(p)

@@ -28,7 +28,7 @@ export const api = async ({ pathname, searchParams: q }, loadDirectory) => {
       return { catalog, lines, stops: Object.values(stops), updated }
     })
   if (resource === 'live')
-    return cached(resource, 12, async () =>
+    return cached(resource, 7, async () =>
       (await read('getUnitsInRect', { minlat: 51, maxlat: 57, minlong: 53, maxlong: 61 })).map(unit),
     )
   if (resource === 'regions') return districts.list
@@ -71,7 +71,7 @@ export const api = async ({ pathname, searchParams: q }, loadDirectory) => {
         return { ...route(detail), races: detail.races.map(shape) }
       })
     case 'fleet':
-      return cached(pathname, 12, async () => (await read('getUnits', { marshList: [mr_id] })).map(unit))
+      return cached(pathname, 4, async () => (await read('getUnits', { marshList: [mr_id] })).map(unit))
     case 'schedule': {
       const data = q.get('date'),
         rl_racetype = q.get('code')

@@ -1097,6 +1097,11 @@ p {
   border-radius: 10px;
   overflow: visible;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .vehicle em {
+    transition: transform 650ms ease-out;
+  }
+}
 .vehicle em:before {
   content: '';
   position: absolute;

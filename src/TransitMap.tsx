@@ -2,6 +2,7 @@ import L from 'leaflet'
 import { useEffect, useRef, useState } from 'react'
 import { Check, Layers3, LocateFixed, Maximize, Minus, Navigation, Plus, Radio, X } from 'lucide-react'
 import { attachBase } from './base'
+import { VehicleMarkers } from './motion'
 import { dist, intercity, pretty, type Point, type Race, type Stop, type Unit } from './data'
 import 'leaflet/dist/leaflet.css'
 
@@ -38,6 +39,8 @@ export function TransitMap(p: Props) {
   const ref = useRef<L.Map>(null),
     base = useRef<L.GridLayer>(null)
   const following = useRef(false)
+  const vehicles = useRef<VehicleMarkers | null>(null)
+  const blockedPoints = useRef<L.Point[]>([])
   const tracking = useRef<number | null>(null)
   const interrupted = useRef<number | undefined>(undefined)
   const personalFocus = useRef(false)
@@ -87,6 +90,7 @@ export function TransitMap(p: Props) {
       zoomAnimation: true,
       preferCanvas: true,
     }))
+    vehicles.current = new VehicleMarkers(m, (u) => latest.current.onUnit(u))
     base.current = attachBase(m, setFailed, (label) => {
       const { race, active } = latest.current
       return !!race && [race.from, race.to, active?.name || ''].some((name) => pretty(name) === label)
@@ -112,6 +116,7 @@ export function TransitMap(p: Props) {
     return () => {
       if (tracking.current !== null) navigator.geolocation.clearWatch(tracking.current)
       window.clearTimeout(interrupted.current)
+      vehicles.current?.prune(new Set())
       m.remove()
     }
   }, [])
@@ -126,17 +131,20 @@ export function TransitMap(p: Props) {
     following.current = !!p.selected
     fit(true)
   }, [p.race?.code, p.race?.from, p.race?.to, p.fit, p.mode, p.focus, p.selected])
-  const followed = p.units.find((u) => u.id === p.selected)
-  useEffect(() => {
-    if (!following.current || !followed) return
+  function follow(followed: Unit, duration: number) {
     const m = ref.current!,
       size = m.getSize()
     const mobile = window.innerWidth <= 760
     const dx = mobile ? 0 : document.querySelector('.sidebar')!.getBoundingClientRect().right / 2
     const dy = mobile ? (Math.min(size.y * 0.43, 382) + 64 - 90) / 2 : 0
-    const px = m.project(followed, m.getZoom()).subtract(L.point(dx, -dy))
-    m.panTo(m.unproject(px), { animate: false })
-  }, [followed?.lat, followed?.lng])
+    const offset = m
+      .latLngToContainerPoint(followed)
+      .subtract(size.divideBy(2))
+      .subtract(L.point(dx, -dy))
+      .round()
+    if (offset.x || offset.y)
+      m.panBy(offset, { animate: duration > 0, duration: duration / 1000, easeLinearity: 1 })
+  }
   useEffect(() => {
     const update = () => {
       ref.current?.invalidateSize()
@@ -160,6 +168,7 @@ export function TransitMap(p: Props) {
       marker.on('click', action)
     }
     const blocked: L.Point[] = []
+    blockedPoints.current = blocked
     const endpoints: string[] = []
     if (race) {
       const line = race.path.length ? race.path : race.stops
@@ -200,7 +209,7 @@ export function TransitMap(p: Props) {
             '">' +
             escape(title) +
             '</span>',
-          () => p.onStop(s),
+          () => latest.current.onStop(s),
           s.name,
           1100,
         )
@@ -211,7 +220,7 @@ export function TransitMap(p: Props) {
           const pt = m.latLngToContainerPoint(s)
           if (occupied.some((v) => pt.distanceTo(v) < 12)) continue
           occupied.push(pt)
-          add(s, 'small-stop', '<i></i>', () => p.onStop(s), s.name, 300)
+          add(s, 'small-stop', '<i></i>', () => latest.current.onStop(s), s.name, 300)
         }
     } else if (showStops && z > 12) {
       for (const s of p.stops) {
@@ -219,7 +228,7 @@ export function TransitMap(p: Props) {
         const pt = m.latLngToContainerPoint(s)
         if (blocked.some((v) => pt.distanceTo(v) < (z > 15 ? 22 : 47))) continue
         blocked.push(pt)
-        add(s, 'station-dot', '<i>' + busIcon + '</i>', () => p.onStop(s), s.name)
+        add(s, 'station-dot', '<i>' + busIcon + '</i>', () => latest.current.onStop(s), s.name)
       }
     }
     if (!race && p.active)
@@ -227,35 +236,10 @@ export function TransitMap(p: Props) {
         p.active,
         'major-stop active',
         '<b>' + pin + '</b><span class="below">' + escape(p.active.name) + '</span>',
-        () => p.onStop(p.active!),
+        () => latest.current.onStop(p.active!),
         p.active.name,
         1000,
       )
-    const visible: L.Point[] = []
-    for (const u of [...p.units, ...(race && showOthers ? p.others : [])]) {
-      const other = race && !p.units.includes(u)
-      if (!frame.contains(u) || !u.num || (other && z < 12 && !intercity(u.num))) continue
-      const pt = m.latLngToContainerPoint(u)
-      if (other && blocked.some((a) => Math.abs(a.x - pt.x) < 80 && Math.abs(a.y - pt.y) < 70)) continue
-      if (other && (pt.x > m.getSize().x - 38 || pt.x < 38)) continue
-      if (
-        u.id !== p.selected &&
-        (other || !race) &&
-        visible.some((v) => Math.abs(v.x - pt.x) < 70 && Math.abs(v.y - pt.y) < 44)
-      )
-        continue
-      visible.push(pt)
-      const cls =
-        'vehicle type' + u.type + (other ? ' secondary' : '') + (p.selected === u.id ? ' current' : '')
-      add(
-        u,
-        cls,
-        '<div><em style="transform:rotate(' + u.course + 'deg)"></em>' + busIcon + escape(u.num) + '</div>',
-        () => p.onUnit(u),
-        '№ ' + u.num + ' → ' + u.to + ' · ' + u.plate,
-        other ? 600 : 1800,
-      )
-    }
     if (me) {
       L.circle(me, {
         radius: me.accuracy,
@@ -269,7 +253,57 @@ export function TransitMap(p: Props) {
     return () => {
       group.remove()
     }
-  }, [p.race, p.units, p.others, p.stops, p.selected, p.active, view, showOthers, showStops, me, p.dark])
+  }, [p.race, p.stops, p.active, view, showStops, me, p.dark])
+  useEffect(() => {
+    const m = ref.current!,
+      markers = vehicles.current!,
+      race = p.race
+    const blocked = blockedPoints.current,
+      frame = m.getBounds().pad(0.1),
+      z = m.getZoom()
+    const visible: L.Point[] = []
+    const keep = new Set<string>()
+    for (const u of [...p.units, ...(race && showOthers ? p.others : [])]) {
+      const other = race && !p.units.includes(u)
+      const tracked = u.id === p.selected && following.current
+      if ((!tracked && !frame.contains(u)) || !u.num || (other && z < 12 && !intercity(u.num))) continue
+      const pt = m.latLngToContainerPoint(u)
+      if (other && blocked.some((a) => Math.abs(a.x - pt.x) < 80 && Math.abs(a.y - pt.y) < 70)) continue
+      if (other && (pt.x > m.getSize().x - 38 || pt.x < 38)) continue
+      if (
+        u.id !== p.selected &&
+        (other || !race) &&
+        visible.some((v) => Math.abs(v.x - pt.x) < 70 && Math.abs(v.y - pt.y) < 44)
+      )
+        continue
+      visible.push(pt)
+      const cls =
+        'vehicle type' + u.type + (other ? ' secondary' : '') + (p.selected === u.id ? ' current' : '')
+      keep.add(u.id)
+      const duration = markers.update(
+        u,
+        cls,
+        () =>
+          L.divIcon({
+            className: cls,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0],
+            html:
+              '<div><em style="transform:rotate(' +
+              u.course +
+              'deg)"></em>' +
+              busIcon +
+              escape(u.num) +
+              '</div>',
+          }),
+        '№ ' + u.num + ' → ' + u.to + ' · ' + u.plate,
+        other ? 600 : 1800,
+        !other && race?.code === u.code ? race.path : undefined,
+      )
+      if (tracked && duration !== undefined) follow(u, duration)
+    }
+    markers.prune(keep)
+  }, [p.race, p.units, p.others, p.selected, p.active, view, showOthers])
   function centerOnMe(point: Point, initial = false) {
     const m = ref.current!
     const mobile = window.innerWidth <= 760
@@ -390,10 +424,10 @@ export function TransitMap(p: Props) {
           {!p.race?.path.length
             ? 'Схема по остановкам'
             : p.offline
-            ? 'Портал не отвечает'
-            : active.length
-              ? 'На линии в эту сторону · ' + active.length
-              : 'Нет GPS в этом направлении'}
+              ? 'Портал не отвечает'
+              : active.length
+                ? 'На линии в эту сторону · ' + active.length
+                : 'Нет GPS в этом направлении'}
         </div>
       )}
       {failed && (

@@ -115,8 +115,9 @@ export default function App() {
   const all = directory.data ?? empty
   const regions = useApi<{ name: string; id: string }[]>('regions', 0, rev)
   const local = useApi<{ catalog: Route[] } & Point>(region ? 'region/' + region : undefined, 0, rev)
-  const live = useApi<Unit[]>('live', 15000, rev)
-  const fleet = useApi<Unit[]>(choice ? 'fleet/' + choice.route : undefined, 15000, rev)
+  const live = useApi<Unit[]>('live', choice ? 15000 : 8000, rev)
+  const fleet = useApi<Unit[]>(choice ? 'fleet/' + choice.route : undefined, 5000, rev)
+  const updated = fleet.at ?? live.at
   const route = useApi<Detail>(choice ? 'route/' + choice.route : undefined, 0, rev)
   const detail = useMemo(() => {
     if (!choice || route.data) return route.data
@@ -124,7 +125,7 @@ export default function App() {
   }, [all, route.data, choice?.route])
   const noPositions = !!live.error && (!choice || !!fleet.error)
   const vehicles = live.data || []
-  const selectedUnits = fleet.data?.length ? fleet.data : vehicles.filter((v) => v.route === choice?.route)
+  const selectedUnits = fleet.data ?? vehicles.filter((v) => v.route === choice?.route)
   const race =
     detail?.races.find((r) => r.code === (choice?.code ?? selectedUnits[0]?.code)) ?? detail?.races[0]
   const stop = race?.stops.find((s) => s.id === choice?.stop) ?? race?.stops[0] ?? page.stop
@@ -711,7 +712,7 @@ export default function App() {
           }}
         >
           <i className={noPositions ? 'bad' : ''} />
-          {noPositions ? 'GPS недоступен' : (live.at || fleet.at) ? 'Обновлено в ' + clock((live.at || fleet.at)!) : 'Обновление'}
+          {noPositions ? 'GPS недоступен' : updated ? 'Обновлено в ' + clock(updated) : 'Обновление'}
           <RefreshCw className={justUpdated ? 'spin' : ''} size={16} />
         </button>
       </header>
