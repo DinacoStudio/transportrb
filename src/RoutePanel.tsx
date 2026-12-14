@@ -213,7 +213,7 @@ export function RoutePanel({
             <h1 className={dest.length + origin.length > 32 ? 'long' : ''}>
               {origin} <ArrowRight size={22} strokeWidth={2.25} /> {dest}
             </h1>
-            <div className="sub">{displayName}</div>
+            <div className="sub">{race.path.length ? displayName : 'Схема по остановкам · ' + race.stops.length + ' ост.'}</div>
           </div>
           {route.races.length > 1 && (
             <button

@@ -29,6 +29,14 @@ const ready = async (p) => {
 }
 test('Индекс направлений — координаты и остановки', async () => {
   const data = JSON.parse(await readFile('data/all.json', 'utf8'))
+  const { list, regions } = JSON.parse(await readFile('data/regions.json', 'utf8'))
+  const ids = new Set(data.catalog.map((r) => r.id))
+  assert.ok(regions['80450'].ids.includes('273'))
+  for (const { id } of list) {
+    const region = regions[id]
+    assert.ok(Number.isFinite(region.lat + region.lng))
+    assert.ok(region.ids.every((route) => ids.has(route)))
+  }
   assert.ok(data.catalog.length > 800)
   for (const route of data.catalog) {
     for (const [, ...stops] of data.lines[route.id]) {
@@ -37,6 +45,21 @@ test('Индекс направлений — координаты и остан
   }
   assert.equal(data.lines['273'][0].length, 16)
   assert.equal(data.lines['273'][1].length, 13)
+})
+test('При сбое портала доступны схема другого маршрута и расписание Кандров', async (t) => {
+  const p = await phone(t)
+  await p.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (/^\/api\/(directory|regions|region\/\d+)$/.test(url.pathname)) return route.continue()
+    await route.fulfill({ status: 502, json: { error: 'transport_unavailable' } })
+  })
+  await ready(p)
+  await p.locator('.refresh', { hasText: 'GPS недоступен' }).waitFor()
+  await p.locator('.source-tag', { hasText: 'По расписанию' }).waitFor()
+  await p.goto('/?route=278')
+  await p.locator('.route-head .sub', { hasText: 'Схема по остановкам' }).waitFor()
+  assert.ok((await p.locator('.timeline button').count()) >= 2)
+  assert.equal(await p.locator('.vehicle').count(), 0)
 })
 test('Мобильная карта, поиск, маршрут 595, расписание, обратная остановка и избранное', async (t) => {
   const p = await phone(t)
