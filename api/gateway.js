@@ -61,8 +61,8 @@ export default async function gateway(req, res) {
       }
       res.end(json)
     } catch (error) {
-      const code = error.cause?.code || error.name
-      console.warn(url.pathname, code, error.message)
+      const code = error.cause?.code || error.code || error.name
+      console.warn(url.pathname, code)
       res.writeHead(502, { 'content-type': 'application/json', 'cache-control': 'no-store' })
       res.end(JSON.stringify({ error: 'transport_unavailable', code }))
     }

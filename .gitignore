@@ -8,6 +8,10 @@ data/*.tmp
 sites/
 .vercel/
 .env*
+*.key
+*.pem
+*.crt
+*.p12
 wifi.png
 mobile.png
 qr-vercel.png

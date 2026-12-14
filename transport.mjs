@@ -1,15 +1,20 @@
+import { relay } from './relay.mjs'
 const endpoint = 'https://transportrb.ru/api/rpc.php'
 let requestId = 0
 let session
-async function rpc(method, params) {
+async function direct(body) {
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', method, params, id: ++requestId }),
+    body,
     signal: AbortSignal.timeout(6000),
   })
   if (!response.ok) throw new Error('Transport RB HTTP ' + response.status)
-  const { result, error } = await response.json()
+  return response.json()
+}
+async function rpc(method, params) {
+  const body = JSON.stringify({ jsonrpc: '2.0', method, params, id: ++requestId })
+  const { result, error } = await (process.env.TRANSPORT_RELAY ? relay(body) : direct(body))
   if (error || result === undefined) throw new Error(error?.message ?? 'Нет ответа от портала')
   return result
 }
@@ -23,7 +28,7 @@ export async function read(method, params = {}) {
       return await rpc(method, { ...params, sid })
     } catch (error) {
       if (current === session && (!attempt || /сесси|session/i.test(error.message))) session = undefined
-      if (attempt || error.name === 'TimeoutError' || error.cause?.code || error.message === 'fetch failed') throw error
+      if (attempt || !/сесси|session/i.test(error.message)) throw error
     }
   }
 }
