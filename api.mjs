@@ -31,8 +31,7 @@ export const api = async ({ pathname, searchParams: q }, loadDirectory) => {
     return cached(resource, 3600, async () => {
       const data = await loadDirectory()
       const { catalog, lines, stops, updated } = JSON.parse(data)
-      const fresh = await routes('').catch(() => catalog)
-      return { catalog: fresh, lines, stops: Object.values(stops), updated }
+      return { catalog, lines, stops: Object.values(stops), updated }
     })
   if (resource === 'live')
     return cached(resource, 12, async () =>

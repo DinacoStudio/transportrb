@@ -6,7 +6,7 @@ async function rpc(method, params) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', method, params, id: ++requestId }),
-    signal: AbortSignal.timeout(10500),
+    signal: AbortSignal.timeout(6000),
   })
   if (!response.ok) throw new Error('Transport RB HTTP ' + response.status)
   const { result, error } = await response.json()
@@ -23,7 +23,7 @@ export async function read(method, params = {}) {
       return await rpc(method, { ...params, sid })
     } catch (error) {
       if (current === session && (!attempt || /сесси|session/i.test(error.message))) session = undefined
-      if (attempt || error.name === 'TimeoutError') throw error
+      if (attempt || error.name === 'TimeoutError' || error.cause?.code || error.message === 'fetch failed') throw error
     }
   }
 }
