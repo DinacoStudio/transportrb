@@ -86,6 +86,7 @@ type Props = {
   race: Race
   stop: Stop
   units: Unit[]
+  estimate: boolean
   selected?: string
   rev: number
   now: number
@@ -107,6 +108,7 @@ export function RoutePanel({
   race,
   stop,
   units,
+  estimate,
   selected,
   rev,
   now,
@@ -314,6 +316,7 @@ export function RoutePanel({
               </button>
             </div>
             <small>
+              {estimate && <strong className="estimate-note">≈ По скорости · </strong>}
               {vehicle.speed} км/ч · сигнал в {vehicle.time}
               {predictions.data?.[0]
                 ? ' · ' + predictions.data[0].name + ' в ' + predictions.data[0].time

@@ -898,28 +898,6 @@ p {
   top: 50%;
   transform: translateY(-42%);
 }
-.layer-pop {
-  position: absolute;
-  right: 58px;
-  top: 0;
-  padding: 15px 16px;
-  width: 222px;
-}
-.layer-pop button[title] {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-}
-.layer-pop button:not([title]) {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  font-size: 14px;
-}
-.layer-pop button:not([title]) svg {
-  color: var(--blue);
-  width: 17px;
-}
 .map-info,
 .map-failed,
 .toast {
@@ -1065,14 +1043,15 @@ p {
   position: absolute;
   display: flex;
   align-items: center;
-  gap: 4px;
-  border-radius: 12px;
+  gap: 5px;
+  border-radius: 22px;
+  font-variant-numeric: tabular-nums;
   color: white;
   font-size: 14px;
   line-height: 20px;
   font-weight: 840;
   letter-spacing: -0.25px;
-  padding: 5px 8px;
+  padding: 3px 9px 3px 3px;
   background: var(--accent);
   border: 2px solid white;
   box-shadow: 0 2px 7px #233f763b;
@@ -1086,36 +1065,48 @@ p {
     0 0 0 5px #225dff44,
     0 3px 9px #133bbc55;
 }
-.vehicle svg {
-  height: 17px;
-  width: 17px;
+.vehicle b {
+  font-weight: inherit;
+}
+.vehicle div.estimated b:before {
+  content: '≈';
+  margin-right: 2px;
+  color: #d5faff;
+  font-weight: 800;
+}
+.vehicle div > svg {
+  display: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px;
+}
+.estimate-note {
+  color: var(--blue);
 }
 .vehicle em {
-  position: absolute;
-  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  flex: none;
+  background: #061b5238;
+  border-radius: 50%;
   pointer-events: none;
-  border-radius: 10px;
-  overflow: visible;
+}
+.vehicle em svg {
+  width: 17px;
+  height: 17px;
+}
+.hide-direction .vehicle em {
+  display: none;
+}
+.hide-direction .vehicle div > svg {
+  display: block;
 }
 @media (prefers-reduced-motion: no-preference) {
   .vehicle em {
     transition: transform 650ms ease-out;
   }
-}
-.vehicle em:before {
-  content: '';
-  position: absolute;
-  top: -11px;
-  left: calc(50% - 5px);
-  width: 9px;
-  height: 9px;
-  background: var(--accent);
-  transform: rotate(45deg);
-  border-left: 2px solid white;
-  border-top: 2px solid white;
-}
-.vehicle svg {
-  position: relative;
 }
 .spin {
   animation: spin 0.85s linear infinite;
@@ -1210,9 +1201,6 @@ p {
   nav button {
     font-size: 12.5px;
     padding: 9px;
-  }
-  .layer-pop {
-    right: 52px;
   }
 }
 @media (max-width: 760px) {
@@ -1432,12 +1420,14 @@ p {
     height: 11px;
     border-width: 2px;
   }
-  .layer-pop {
-    right: 50px;
-  }
   .vehicle div {
-    font-size: 12px;
-    padding: 3px 6px;
+    font-size: 13px;
+    padding: 3px 8px 3px 3px;
+    gap: 4px;
+  }
+  .vehicle em {
+    width: 21px;
+    height: 21px;
   }
   .size0 .scroll {
     overflow: hidden;

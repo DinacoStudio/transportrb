@@ -199,6 +199,156 @@ test('Один GPS-маркер плавно проходит между точ�
   await p.waitForTimeout(400)
   assert.equal(await x(), immediate)
 })
+test('Прогноз следует повороту, плавно исправляется и останавливается по свежему GPS', async (t) => {
+  const p = await phone(t)
+  await p.clock.install({ time: new Date('2026-12-15T07:00:00Z') })
+  const unit = {
+    lat: 54.55,
+    lng: 54.02,
+    plate: 'TEST',
+    id: '1-999',
+    route: '273',
+    num: '595',
+    type: 1,
+    code: 'A',
+    to: 'Уфа',
+    speed: 36,
+    time: '12:00:00',
+    course: 90,
+  }
+  const route = JSON.parse(await readFile('data/595.json', 'utf8'))
+  route.races[0].path = [
+    [54.55, 54.02],
+    [54.55, 54.02092],
+    [54.56, 54.02092],
+  ]
+  await p.route('**/api/**', async (r) => {
+    const name = new URL(r.request().url()).pathname.split('/')[2]
+    if (['fleet', 'route', 'live', 'forecast', 'schedule', 'vehicle'].includes(name))
+      return r.fulfill({ json: name === 'fleet' ? [unit] : name === 'route' ? route : [] })
+    return r.continue()
+  })
+  await ready(p)
+  await click(p, 'На карте')
+  const icon = p.locator('.vehicle.current div')
+  await p.locator('.vehicle.current .estimated').waitFor()
+  const coords = () =>
+    icon.evaluate((el) => {
+      const mat = new DOMMatrix(el.parentElement.style.transform)
+      const [x, y = 0] = el.style.translate.split(' ').map(parseFloat)
+      return [mat.m41 + x, mat.m42 + y]
+    })
+  const first = await coords()
+  await p.clock.runFor(2700)
+  const second = await coords()
+  assert.ok(second[0] > first[0] + 2)
+  await p.clock.runFor(6500)
+  const third = await coords()
+  assert.ok(third[1] < second[1] - 3)
+  unit.speed = 0
+  unit.time = '12:00:10'
+  unit.lng = 54.02092
+  await click(p, 'Обновить данные')
+  await p.locator('.fleet small', { hasText: '12:00:10' }).waitFor()
+  const correcting = await coords()
+  await p.clock.runFor(3000)
+  const stopped = await coords()
+  assert.ok(stopped[1] > correcting[1] + 2)
+  assert.equal(await p.locator('.vehicle.current .estimated').count(), 0)
+  await p.clock.runFor(6000)
+  assert.deepEqual(await coords(), stopped)
+})
+test('Одинаковые сигналы не продлевают прогноз, расчёт заканчивается на конечной', async (t) => {
+  const p = await phone(t)
+  await p.clock.install({ time: new Date('2026-12-15T19:00:10Z') })
+  const route = JSON.parse(await readFile('data/595.json', 'utf8'))
+  route.races[0].path = [
+    [54.55, 54.02],
+    [54.55, 54.035],
+  ]
+  const unit = {
+    lat: 54.55,
+    lng: 54.02,
+    plate: 'TEST',
+    id: '1-999',
+    route: '273',
+    num: '595',
+    type: 1,
+    code: 'A',
+    to: 'Уфа',
+    speed: 36,
+    time: '23:58:50',
+    course: 90,
+  }
+  await p.route('**/api/**', async (r) => {
+    const name = new URL(r.request().url()).pathname.split('/')[2]
+    if (['fleet', 'route', 'live', 'forecast', 'schedule', 'vehicle'].includes(name))
+      return r.fulfill({ json: name === 'fleet' ? [unit] : name === 'route' ? route : [] })
+    await r.continue()
+  })
+  await ready(p)
+  await click(p, 'На карте')
+  const icon = p.locator('.vehicle.current .estimated')
+  await icon.waitFor()
+  const pos = () => icon.evaluate((el) => new DOMMatrix(el.parentElement.style.transform).m41)
+  const start = await pos()
+  await p.clock.runFor(13000)
+  const frozen = await pos()
+  assert.ok(frozen > start)
+  await p.clock.runFor(5500)
+  assert.equal(await pos(), frozen)
+  unit.lng = 54.0347
+  unit.time = '00:00:28'
+  await click(p, 'Обновить данные')
+  await p.locator('.fleet small', { hasText: '00:00:28' }).waitFor()
+  await p.clock.runFor(4500)
+  const end = await pos()
+  assert.ok(end > frozen)
+  await p.clock.runFor(5500)
+  assert.equal(await pos(), end)
+})
+test('Параметры карты сохраняются на устройстве и сбрасываются без удаления избранного', async (t) => {
+  const p = await phone(t)
+  await p.setViewportSize({ width: 320, height: 640 })
+  await ready(p)
+  await click(p, 'В избранное')
+  await click(p, 'Настройки')
+  const toggle = (name) => p.getByRole('switch', { name })
+  await click(p, '60 с')
+  await click(p, '10 с')
+  for (const name of [
+    'Экономия заряда',
+    'Стрелки направления',
+    'Промежуточные остановки',
+    'Другие маршруты',
+    'Тёмная тема',
+  ])
+    await toggle(name).click()
+  await toggle('Прогноз движения').click()
+  await click(p, 'Готово')
+  await p.reload()
+  await click(p, 'Настройки')
+  assert.equal(await toggle('Прогноз движения').getAttribute('aria-checked'), 'false')
+  assert.equal(await toggle('Стрелки направления').getAttribute('aria-checked'), 'false')
+  assert.equal(await toggle('Экономия заряда').getAttribute('aria-checked'), 'true')
+  assert.equal(await toggle('Другие маршруты').getAttribute('aria-checked'), 'false')
+  assert.equal(
+    await p.getByRole('button', { name: '10 с', exact: true }).getAttribute('aria-pressed'),
+    'true',
+  )
+  await toggle('Прогноз движения').click()
+  assert.equal(
+    await p.getByRole('button', { name: '60 с', exact: true }).getAttribute('aria-pressed'),
+    'true',
+  )
+  assert.equal(await p.locator('dialog').evaluate((el) => el.clientWidth >= el.scrollWidth), true)
+  await click(p, 'Сбросить')
+  await p.keyboard.press('Escape')
+  await p.reload()
+  await p.getByRole('button', { name: 'Убрать из избранного' }).first().waitFor()
+  assert.equal(await p.locator('html').getAttribute('data-theme'), 'dark')
+  assert.equal(await p.locator('.hide-direction').count(), 0)
+})
 test('Межгород и городской транспорт в браузере', async (t) => {
   const p = await phone(t)
   await ready(p)

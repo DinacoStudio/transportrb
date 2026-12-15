@@ -20,6 +20,7 @@ import {
 import '@fontsource-variable/manrope'
 import starter from '../data/595.json'
 import { TransitMap } from './TransitMap'
+import { Settings, preferences, storageKey, type Preferences } from './Settings'
 import { Badge, Failure, Favorite, Loading, RoutePanel } from './RoutePanel'
 import {
   clock,
@@ -60,6 +61,7 @@ const initial: Page = q.has('map')
           : DEFAULT,
       }
 const empty: Directory = { catalog: [], stops: [], lines: {} }
+const noUnits: Unit[] = []
 const home = { lat: 54.7365, lng: 55.959 }
 const tabs = [
   ['map', 'Карта', MapIcon],
@@ -85,6 +87,19 @@ const loadFavorites = (): string[] => {
 export default function App() {
   const [page, setPage] = useState<Page>(initial)
   const [dark, setDark] = useState(document.documentElement.dataset.theme === 'dark')
+  const [prefs, setPrefs] = useState(preferences)
+  const [settings, setSettings] = useState(false)
+  const [stored, setStored] = useState(true)
+  const [estimate, setEstimate] = useState(false)
+  function changePrefs(next: Preferences) {
+    setPrefs(next)
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next))
+      setStored(true)
+    } catch {
+      setStored(false)
+    }
+  }
   const [me, setMe] = useState<Point>()
   useEffect(() => {
     const theme = dark ? 'dark' : 'light'
@@ -92,7 +107,9 @@ export default function App() {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#141d2e' : '#ffffff')
     try {
       localStorage.setItem('theme', theme)
-    } catch {}
+    } catch {
+      setStored(false)
+    }
   }, [dark])
   const [rev, refresh] = useState(0),
     [now, setNow] = useState(Date.now)
@@ -115,17 +132,28 @@ export default function App() {
   const all = directory.data ?? empty
   const regions = useApi<{ name: string; id: string }[]>('regions', 0, rev)
   const local = useApi<{ catalog: Route[] } & Point>(region ? 'region/' + region : undefined, 0, rev)
-  const live = useApi<Unit[]>('live', choice ? 15000 : 8000, rev)
-  const fleet = useApi<Unit[]>(choice ? 'fleet/' + choice.route : undefined, 5000, rev)
+  const live = useApi<Unit[]>(
+    choice && !prefs.others ? undefined : 'live',
+    prefs.eco ? 30000 : choice ? 15000 : 8000,
+    rev,
+  )
+  const fleet = useApi<Unit[]>(choice ? 'fleet/' + choice.route : undefined, prefs.interval * 1000, rev)
   const updated = fleet.at ?? live.at
   const route = useApi<Detail>(choice ? 'route/' + choice.route : undefined, 0, rev)
   const detail = useMemo(() => {
     if (!choice || route.data) return route.data
     return choice.route === '273' ? fallback : stopDiagram(all, choice.route)
   }, [all, route.data, choice?.route])
-  const noPositions = !!live.error && (!choice || !!fleet.error)
-  const vehicles = live.data || []
-  const selectedUnits = fleet.data ?? vehicles.filter((v) => v.route === choice?.route)
+  const noPositions = choice ? !!fleet.error && (!prefs.others || !!live.error) : !!live.error
+  const vehicles = live.data || noUnits
+  const selectedUnits = useMemo(
+    () => fleet.data ?? vehicles.filter((v) => v.route === choice?.route),
+    [fleet.data, vehicles, choice?.route],
+  )
+  const others = useMemo(
+    () => (choice && prefs.others ? vehicles.filter((u) => u.route !== choice.route) : noUnits),
+    [vehicles, choice?.route, prefs.others],
+  )
   const race =
     detail?.races.find((r) => r.code === (choice?.code ?? selectedUnits[0]?.code)) ?? detail?.races[0]
   const stop = race?.stops.find((s) => s.id === choice?.stop) ?? race?.stops[0] ?? page.stop
@@ -228,8 +256,11 @@ export default function App() {
     return map
   }, [all])
   const nearby = useMemo(
-    () => all.stops.map((s) => ({ s, d: dist(center, s) })).sort((a, b) => a.d - b.d),
-    [center, all],
+    () =>
+      ['map', 'fav', 'search'].includes(screen)
+        ? all.stops.map((s) => ({ s, d: dist(center, s) })).sort((a, b) => a.d - b.d)
+        : [],
+    [center, all, screen],
   )
   const query = norm(term)
   const words = term.split(/\s+/).map(norm).filter(Boolean)
@@ -249,18 +280,29 @@ export default function App() {
         .map((r) => r.id),
     )
   }, [all])
-  const routeList = (screen === 'routes' && region ? local.data?.catalog || [] : all.catalog).filter((r) => {
+  const counts = useMemo(() => {
+    const result = new Map<string, number>()
+    for (const u of vehicles) result.set(u.route, (result.get(u.route) || 0) + 1)
+    return result
+  }, [vehicles])
+  const routeList = (
+    screen === 'route' || screen === 'map' || screen === 'stop' || screen === 'planner'
+      ? []
+      : screen === 'routes' && region
+        ? local.data?.catalog || []
+        : all.catalog
+  ).filter((r) => {
     if (
       (screen === 'inter' && !regionLines.has(r.id)) ||
       (screen === 'fav' && !fav.includes('r' + r.id)) ||
       (filter && filter !== r.type)
     )
       return false
-    if (onLine && !vehicles.some((u) => u.route === r.id)) return false
+    if (onLine && !counts.has(r.id)) return false
     const name = norm(r.num + r.name)
     return !query || words.every((w) => name.includes(w))
   })
-  const liveRoutes = new Set(vehicles.map((u) => u.route))
+  const liveRoutes = counts
   routeList.sort((a, b) => {
     const score = (r: Route) =>
       Number(norm(r.num) === query) * 100 +
@@ -270,9 +312,11 @@ export default function App() {
       Number(screen === 'inter' && intercity(r.num)) * 3
     return score(b) - score(a)
   })
-  const shown =
-    screen === 'inter' || screen === 'fav'
-      ? vehicles.filter((v) => routeList.some((r) => r.id === v.route))
+  const allowed = new Set(routeList.map((r) => r.id))
+  const shown = choice
+    ? noUnits
+    : screen === 'inter' || screen === 'fav'
+      ? vehicles.filter((v) => allowed.has(v.route))
       : vehicles.filter(
           (u) =>
             (!filter || filter === u.type) &&
@@ -298,7 +342,7 @@ export default function App() {
     </button>
   )
   const renderRoute = (r: Route) => {
-    const count = vehicles.filter((u) => u.route === r.id).length
+    const count = counts.get(r.id) || 0
     return (
       <div key={r.id} className="list-row">
         <button onClick={() => openRoute(r.id)}>
@@ -460,7 +504,7 @@ export default function App() {
           <>
             {screen === 'inter' && onLine ? (
               vehicles
-                .filter((u) => routeList.some((r) => r.id === u.route))
+                .filter((u) => allowed.has(u.route))
                 .sort((a, b) => Number(intercity(b.num)) - Number(intercity(a.num)))
                 .map((u) => (
                   <div className="list-row" key={u.id}>
@@ -626,6 +670,7 @@ export default function App() {
           race={race}
           stop={stop}
           units={selectedUnits}
+          estimate={estimate}
           selected={choice.unit}
           rev={rev}
           now={now}
@@ -683,7 +728,7 @@ export default function App() {
     )
   }
   return (
-    <div className={'app size' + sheet}>
+    <div className={'app size' + sheet + (prefs.arrows ? '' : ' hide-direction')}>
       <header>
         <button className="brand" onClick={() => go(initial)}>
           <img alt="" src="/bus.svg" />
@@ -726,6 +771,10 @@ export default function App() {
           {dark ? <Sun size={21} /> : <Moon size={21} />}
         </button>
         <TransitMap
+          prefs={prefs}
+          openSettings={() => setSettings(true)}
+          onEstimate={setEstimate}
+          races={detail?.races}
           dark={dark}
           mode={screen}
           fit={fit}
@@ -735,7 +784,7 @@ export default function App() {
           active={stop}
           units={choice ? selectedUnits : shown}
           selected={choice?.unit}
-          others={vehicles.filter((u) => u.route !== choice?.route)}
+          others={others}
           stops={all.stops}
           center={setCenter}
           onUnit={showUnit}
@@ -778,6 +827,16 @@ export default function App() {
           </div>
         )}
       </main>
+      {settings && (
+        <Settings
+          value={prefs}
+          change={changePrefs}
+          dark={dark}
+          theme={setDark}
+          close={() => setSettings(false)}
+          saved={stored}
+        />
+      )}
     </div>
   )
 }

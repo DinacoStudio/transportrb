@@ -1,162 +1,251 @@
 import L from 'leaflet'
-import { dist, type Point, type Race, type Unit } from './data'
+import { dist, type Point, type Unit } from './data'
+import { estimate, predict, trackFor, seconds, type Track, type Prediction } from './projection'
 
-function seconds(time: string) {
-  const [h, m, s = 0] = (time || '').split(':').map(Number)
-  return h * 3600 + m * 60 + s
+type Motion = {
+  start: number
+  duration: number
+  from: Point
+  forecast?: Prediction
+  track?: Track
+  begin: number
+  end: number
+  velocity: number
 }
-
-// Locate a GPS fix on a segment, including long stretches between vertices.
-function segment(path: Race['path'], point: Point) {
-  const scale = Math.cos((point.lat * Math.PI) / 180)
-  let best = 45,
-    index = -1
-  for (let i = 1; i < path.length; i++) {
-    const [a, b] = path[i - 1],
-      [c, d] = path[i]
-    const x = (b - point.lng) * scale,
-      y = a - point.lat,
-      dx = (d - b) * scale,
-      dy = c - a
-    const t = Math.max(0, Math.min(1, -(x * dx + y * dy) / (dx * dx + dy * dy || 1)))
-    const error = Math.hypot(x + t * dx, y + t * dy) * 111200
-    if (error < best) {
-      best = error
-      index = i
-    }
-  }
-  return index
-}
-
-function waypoints(from: L.LatLng, to: L.LatLng, path?: Race['path']) {
-  const direct = [from, to]
-  if (!path?.length || dist(from, to) < 15) return direct
-  const i = segment(path, from),
-    j = segment(path, to)
-  if (i < 0 || j <= i) return direct
-  const points = [from, ...path.slice(i, j).map((p) => L.latLng(p)), to]
-  let length = 0
-  for (let k = 1; k < points.length; k++) length += dist(points[k - 1], points[k])
-  // A crossing or overlapping section can match a different lap of the route.
-  return length <= dist(from, to) * 2 + 25 ? points : direct
-}
-
 type Entry = {
   marker: L.Marker
   unit: Unit
-  course: number
-  frame?: number
   style: string
+  heading: number
+  motion?: Motion
+  track?: Track
+  progress?: number
+  horizon: number
+  badge: HTMLElement
+  arrow: HTMLElement
+  selected: boolean
+  nextPan: number
+  lastFrame: number
 }
-
-function move(entry: Entry, unit: Unit, path?: Race['path']) {
-  const { marker, unit: prev } = entry
-  const from = marker.getLatLng(),
-    to = L.latLng(unit.lat, unit.lng)
-  const elapsed = (seconds(unit.time) - seconds(prev.time) + 86400) % 86400
-  const distance = dist(from, to)
-  if (entry.frame !== undefined) cancelAnimationFrame(entry.frame)
-  entry.frame = undefined
-  if (
-    document.hidden ||
-    matchMedia('(prefers-reduced-motion: reduce)').matches ||
-    prev.route !== unit.route ||
-    prev.code !== unit.code ||
-    distance < 2 ||
-    distance > 1800 ||
-    !Number.isFinite(elapsed) ||
-    elapsed > 100 ||
-    (elapsed > 0 && distance > elapsed * 48 + 60)
-  ) {
-    marker.setLatLng(to)
-    return 0
-  }
-  const points = waypoints(from, to, path)
-  const lengths = [0]
-  for (let i = 1; i < points.length; i++) lengths.push(lengths[i - 1] + dist(points[i - 1], points[i]))
-  const total = lengths[lengths.length - 1]
-  const duration = Math.min(
-    8000,
-    Math.max(1200, (total * 1000) / Math.max(6, (unit.speed || 0) / 3.6)),
-    elapsed ? elapsed * 900 : 5000,
-  )
-  const start = performance.now()
-  let i = 1
-  const tick = (now: number) => {
-    const progress = Math.max(0, (now - start) / duration)
-    if (progress >= 1 || document.hidden) {
-      marker.setLatLng(to)
-      entry.frame = undefined
-      return
-    }
-    const position = progress * total
-    while (i < points.length - 1 && lengths[i] <= position) i++
-    const a = points[i - 1],
-      b = points[i]
-    const t = (position - lengths[i - 1]) / (lengths[i] - lengths[i - 1] || 1)
-    marker.setLatLng([a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t])
-    entry.frame = requestAnimationFrame(tick)
-  }
-  entry.frame = requestAnimationFrame(tick)
-  return duration
+function rotate(e: Entry, course: number) {
+  if (!Number.isFinite(course)) return
+  const delta = ((((course - e.heading) % 360) + 540) % 360) - 180
+  if (Math.abs(delta) < 0.5) return
+  e.heading += delta
+  e.arrow.style.transform = 'rotate(' + e.heading + 'deg)'
+}
+function position(e: Entry, point: Point, map: L.Map) {
+  const px = map.project(point)
+  const x = px.x - Math.round(px.x),
+    y = px.y - Math.round(px.y)
+  e.marker.setLatLng([point.lat, point.lng])
+  e.badge.style.translate = x.toFixed(2) + 'px ' + y.toFixed(2) + 'px'
 }
 
 export class VehicleMarkers {
   private entries = new Map<string, Entry>()
+  private running = new Set<Entry>()
+  private frame = 0
+  private reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  private eco = false
   constructor(
     private map: L.Map,
     private select: (u: Unit) => void,
-  ) {}
-
+    private follow: (p: Point, duration: number, continuous: boolean) => void,
+  ) {
+    document.addEventListener('visibilitychange', this.wake)
+  }
+  private wake = () => {
+    if (!this.frame && this.running.size && !document.hidden) this.frame = requestAnimationFrame(this.tick)
+  }
+  private tick = (now: number) => {
+    this.frame = 0
+    if (document.hidden) return
+    for (const e of this.running) {
+      const m = e.motion!
+      if (now - e.lastFrame < (this.eco ? 80 : e.selected ? 30 : 60)) continue
+      e.lastFrame = now
+      const f = m.forecast
+      const t = m.duration ? Math.min(1, Math.max(0, (now - m.start) / m.duration)) : 1
+      const alpha = f ? t * t * (3 - 2 * t) : t
+      let point: Point
+      if (m.track) {
+        const end = f ? estimate(f, now) : m.end
+        const continued = m.begin + (m.velocity * Math.max(0, now - m.start)) / 1000
+        e.progress = Math.min(m.track.end, continued + (end - continued) * alpha)
+        const sample = m.track.sample(e.progress)
+        point = sample
+        if (f) rotate(e, sample.course)
+      } else if (f) {
+        const dest = f.track.sample(estimate(f, now))
+        point = {
+          lat: m.from.lat + (dest.lat - m.from.lat) * alpha,
+          lng: m.from.lng + (dest.lng - m.from.lng) * alpha,
+        }
+        rotate(e, dest.course)
+      } else {
+        point = {
+          lat: m.from.lat + (e.unit.lat - m.from.lat) * alpha,
+          lng: m.from.lng + (e.unit.lng - m.from.lng) * alpha,
+        }
+      }
+      if (!f && t === 1) point = e.unit
+      position(e, point, this.map)
+      if (e.selected && f && now >= e.nextPan) {
+        e.nextPan = now + 650
+        this.follow(point, 600, true)
+      }
+      if (t >= 1 && (!f || now >= f.finish)) {
+        this.running.delete(e)
+        e.motion = undefined
+      }
+    }
+    this.wake()
+  }
+  private start(e: Entry, unit: Unit, track: Track | undefined, horizon: number, initial: boolean) {
+    const now = performance.now(),
+      from = e.marker.getLatLng(),
+      previous = e.unit
+    const elapsed = (seconds(unit.time) - seconds(previous.time) + 86400) % 86400
+    const canAnimate =
+      !document.hidden &&
+      !this.reduced.matches &&
+      previous.route === unit.route &&
+      previous.code === unit.code
+    const prior = e.track === track ? e.progress : undefined
+    const forecast = canAnimate ? predict(unit, track, horizon, now, prior) : undefined
+    const target = forecast ? forecast.track.sample(estimate(forecast, now)) : unit
+    const distance = dist(from, target)
+    const jump = initial || !canAnimate || !Number.isFinite(elapsed) || elapsed > 120 || distance > 3000
+    const duration =
+      jump || distance < 2
+        ? 0
+        : forecast || e.motion?.forecast
+          ? Math.min(2800, 800 + distance * 5)
+          : Math.min(
+              8000,
+              Math.max(1200, (distance * 1000) / Math.max(6, (unit.speed || 0) / 3.6)),
+              elapsed ? elapsed * 900 : 5000,
+            )
+    const end = forecast ? estimate(forecast, now) : (track?.locate(unit, undefined, prior) ?? -1)
+    const begin = duration ? (prior ?? track?.locate(from, undefined, end) ?? -1) : end
+    const onTrack = begin >= 0 && end >= 0 && Math.abs(end - begin) <= distance * 2 + 55
+    const velocity = forecast && onTrack ? (e.motion?.forecast?.speed ?? 0) : 0
+    e.unit = unit
+    e.track = track
+    e.horizon = horizon
+    e.progress = onTrack ? begin : undefined
+    e.motion = undefined
+    this.running.delete(e)
+    e.badge.classList.toggle('estimated', !!forecast)
+    if (!duration) position(e, target, this.map)
+    rotate(e, target.course)
+    if (forecast || duration) {
+      e.motion = {
+        start: now,
+        duration,
+        from,
+        forecast,
+        track: onTrack ? track : undefined,
+        begin,
+        end,
+        velocity,
+      }
+      e.lastFrame = 0
+      this.running.add(e)
+      this.wake()
+    }
+    if (e.selected && (!forecast || !duration)) this.follow(target, duration, false)
+  }
+  current(id: string) {
+    return this.entries.get(id)?.marker.getLatLng()
+  }
   update(
     unit: Unit,
     style: string,
     icon: () => L.DivIcon,
     title: string,
     priority: number,
-    path?: Race['path'],
+    path: [number, number][] | undefined,
+    horizon: number,
+    eco: boolean,
+    selected: boolean,
   ) {
-    let entry = this.entries.get(unit.id)
-    if (!entry) {
+    this.eco = eco
+    const track = trackFor(path)
+    let e = this.entries.get(unit.id)
+    const initial = !e
+    if (!e) {
       const marker = L.marker(unit, {
         icon: icon(),
         title,
         autoPanOnFocus: false,
         zIndexOffset: priority,
       }).addTo(this.map)
-      entry = { marker, unit, style, course: unit.course }
-      this.entries.set(unit.id, entry)
-      marker.on('click', () => this.select(entry!.unit))
-      marker.getElement()?.setAttribute('aria-label', title)
-      return 0
+      const el = marker.getElement()!
+      e = {
+        marker,
+        unit,
+        style,
+        heading: unit.course || 0,
+        badge: el.querySelector('div')!,
+        arrow: el.querySelector('em')!,
+        horizon,
+        selected,
+        nextPan: 0,
+        lastFrame: 0,
+      }
+      e.arrow.style.transform = 'rotate(' + e.heading + 'deg)'
+      this.entries.set(unit.id, e)
+      marker.on('click', () => this.select(e!.unit))
     }
-    const { marker, unit: old } = entry
-    if (style !== entry.style || unit.num !== old.num) {
-      marker.setIcon(icon()).setZIndexOffset(priority)
-      entry.style = style
-      entry.course = unit.course
+    const old = e.unit,
+      el = e.marker.getElement()!
+    if (style !== e.style || unit.num !== old.num) {
+      for (const name of e.style.split(' ')) el.classList.remove(name)
+      for (const name of style.split(' ')) el.classList.add(name)
+      e.style = style
+      e.marker.setZIndexOffset(priority)
+      el.querySelector('b')!.textContent = unit.num
     }
-    const el = marker.getElement()
-    if (el && (el.title !== title || el.getAttribute('aria-label') !== title)) {
-      marker.options.title = el.title = title
-      el.setAttribute('aria-label', title)
+    const picked = selected && !e.selected
+    e.selected = selected
+    if (
+      initial ||
+      old.time !== unit.time ||
+      old.lat !== unit.lat ||
+      old.lng !== unit.lng ||
+      old.speed !== unit.speed ||
+      old.code !== unit.code ||
+      old.route !== unit.route ||
+      e.track !== track ||
+      e.horizon !== horizon
+    ) {
+      this.start(e, unit, track, horizon, initial)
+    } else {
+      e.unit = unit
+      if (!e.motion?.forecast && unit.course !== old.course) rotate(e, unit.course)
     }
-    if (old.course !== unit.course) {
-      entry.course += ((unit.course - (entry.course % 360) + 540) % 360) - 180
-      const arrow = el?.querySelector('em')
-      if (arrow) arrow.style.transform = 'rotate(' + entry.course + 'deg)'
+    if (picked) this.follow(e.marker.getLatLng(), 0, false)
+    const approx = e.badge.classList.contains('estimated')
+    const description = title + (approx ? ' · Расчётное положение' : '')
+    if (el.getAttribute('aria-label') !== description) {
+      e.marker.options.title = el.title = description
+      el.setAttribute('aria-label', description)
     }
-    const duration = old.lat !== unit.lat || old.lng !== unit.lng ? move(entry, unit, path) : undefined
-    entry.unit = unit
-    return duration
+    return approx
   }
-
   prune(visible: Set<string>) {
-    for (const [id, entry] of this.entries)
+    for (const [id, e] of this.entries)
       if (!visible.has(id)) {
-        if (entry.frame !== undefined) cancelAnimationFrame(entry.frame)
-        entry.marker.remove()
+        this.running.delete(e)
+        e.marker.remove()
         this.entries.delete(id)
       }
+  }
+  destroy() {
+    cancelAnimationFrame(this.frame)
+    document.removeEventListener('visibilitychange', this.wake)
+    this.prune(new Set())
   }
 }
