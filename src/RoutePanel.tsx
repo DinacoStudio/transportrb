@@ -40,7 +40,8 @@ import {
   type Timetable,
   type Unit,
 } from './data'
-import { regular, station } from './regular'
+import { regular, station, terminal595 } from './regular'
+import { gpsStatus, tripStops } from './trips'
 
 export function Badge({ type = 1, num }: { type?: number; num: string }) {
   return (
@@ -147,18 +148,28 @@ export function RoutePanel({
   const dayLabel = nextTime ? 'Сегодня' : 'Завтра'
   const mine = units.filter((u) => u.code === race.code)
   const vehicle = selected ? mine.find((u) => u.id === selected) : mine[0]
+  const alternate = !vehicle && units.find((u) => u.id !== selected)
   const predictions = useApi<Prediction[]>(vehicle ? 'vehicle/' + vehicle.id : undefined, 15000, rev)
+  const arrivals = tripStops(vehicle, race, predictions.data, now)
+  const upcoming = arrivals[0]
   useEffect(() => {
-    const upcoming = predictions.data?.find((t) => race.stops.some((s) => s.id === t.id))
-    if (autoStop && upcoming) change({ route: route.id, code: race.code, unit: selected, stop: upcoming.id })
-  }, [predictions.data, autoStop])
+    if (autoStop && upcoming && stop.id !== upcoming.id)
+      change({ route: route.id, code: race.code, unit: selected, stop: upcoming.id, followNext: true })
+  }, [upcoming?.id, autoStop, stop.id])
+  const specific = arrivals.find((a) => a.id === stop.id)
+  const atStop = forecast.data?.find((a) => a.route === route.id && a.code === race.code)
   const arrival =
-    predictions.data?.find((t) => t.id === stop.id) ??
-    (!selected ? forecast.data?.find((a) => a.route === route.id && a.code === race.code) : undefined)
+    specific && !specific.approximate
+      ? specific
+      : ((!selected || mine.length === 1 ? atStop : undefined) ?? specific)
+  const approximate = arrival && 'approximate' in arrival && arrival.approximate
   const fallbackUsed = fallback && !(offset === 0 ? today : offset === 1 ? next : later).data?.length
   const first = race.stops[0],
     last = race.stops.at(-1)!
   const index = race.stops.indexOf(stop)
+  const nextIndex = upcoming ? race.stops.findIndex((s) => s.id === upcoming.id) : -1
+  const passed = nextIndex > index && !upcoming?.approximate
+  const terminal = fallback ? terminal595(race.code, current, arrivals, last.id) : undefined
   const dest = pretty(race.to),
     origin = pretty(race.from)
   const switchRace = (other: Race) => {
@@ -215,7 +226,9 @@ export function RoutePanel({
             <h1 className={dest.length + origin.length > 32 ? 'long' : ''}>
               {origin} <ArrowRight size={22} strokeWidth={2.25} /> {dest}
             </h1>
-            <div className="sub">{race.path.length ? displayName : 'Схема по остановкам · ' + race.stops.length + ' ост.'}</div>
+            <div className="sub">
+              {race.path.length ? displayName : 'Схема по остановкам · ' + race.stops.length + ' ост.'}
+            </div>
           </div>
           {route.races.length > 1 && (
             <button
@@ -266,17 +279,23 @@ export function RoutePanel({
             <span className="grow" />
             <span className="source-tag">
               {arrival ? <Radio size={14} /> : <Clock3 size={14} />}
-              {arrival ? 'Прогноз' : plan ? 'По расписанию' : 'Ожидание'}
+              {arrival ? (approximate ? 'По скорости' : 'Прогноз') : plan ? 'По расписанию' : 'Ожидание'}
             </span>
           </div>
           {arrival || plan ? (
             <div className="row eta-metrics">
               <div className="grow">
-                <b>{arrival ? eta(arrival, now) : waitTime(wait)}</b>
+                <b>
+                  {approximate ? '≈ ' : ''}
+                  {arrival ? eta(arrival, now) : waitTime(wait)}
+                </b>
                 <small>
                   {arrival
-                    ? 'Прогноз прибытия к ' + arrival.time
-                    : (index === 0 ? 'Отправление ' : 'Прибытие ') + dayLabel.toLowerCase() + ' в ' + plan}
+                    ? (approximate ? 'Ориентировочно к ' : 'Прогноз прибытия к ') + arrival.time
+                    : (passed ? 'Следующий рейс ' : index === 0 ? 'Отправление ' : 'Прибытие ') +
+                      dayLabel.toLowerCase() +
+                      ' в ' +
+                      plan}
                 </small>
               </div>
               <button title="Открыть остановку" aria-label="Открыть остановку" onClick={() => stopPage(stop)}>
@@ -294,6 +313,17 @@ export function RoutePanel({
             </button>
           )}
         </div>
+        {upcoming && nextIndex >= 0 && upcoming.id !== stop.id && (
+          <button className="trip-next" onClick={() => choose(race.stops[nextIndex])}>
+            <span>
+              {passed ? 'Рейс уже дальше' : 'Далее'} · {pretty(upcoming.name)}
+            </span>
+            <b>
+              {upcoming.approximate ? '≈ ' : ''}
+              {upcoming.time} ›
+            </b>
+          </button>
+        )}
         <div className="where">
           <button onClick={locate} aria-pressed={!!me} aria-label={me ? 'Выключить геолокацию' : 'Где я'}>
             <LocateFixed size={17} /> {me ? 'От меня до остановки · ' + meters(dist(me, stop)) : 'Где я'}
@@ -317,10 +347,7 @@ export function RoutePanel({
             </div>
             <small>
               {estimate && <strong className="estimate-note">≈ По скорости · </strong>}
-              {vehicle.speed} км/ч · сигнал в {vehicle.time}
-              {predictions.data?.[0]
-                ? ' · ' + predictions.data[0].name + ' в ' + predictions.data[0].time
-                : ''}
+              {gpsStatus(vehicle, now)}
             </small>
             {showAll &&
               mine.map((u) => (
@@ -332,7 +359,7 @@ export function RoutePanel({
           </div>
         )}
         {!vehicle && (
-          <div className={'no-gps ' + (selected ? 'lost' : '')}>
+          <div className={'no-gps ' + (selected || alternate ? 'lost' : '')}>
             <Radio size={15} />
             {failed
               ? 'Портал не передал координаты автобусов'
@@ -340,6 +367,12 @@ export function RoutePanel({
                 ? 'Автобус перестал передавать данные'
                 : 'Нет GPS в этом направлении'}
           </div>
+        )}
+        {alternate && (
+          <button className="trip-next" onClick={() => showUnit(alternate)}>
+            <span>На линии → {pretty(alternate.to)}</span>
+            <b>На карте ›</b>
+          </button>
         )}
       </div>
       <div className="tabs">
@@ -350,16 +383,29 @@ export function RoutePanel({
           <CalendarDays size={16} /> Расписание
         </button>
       </div>
+      {tab === 0 && upcoming && (
+        <div className="trip-caption">
+          {upcoming.approximate ? 'Время по скорости' : 'Прогноз прибытия'} · {vehicle?.plate}
+          {terminal && (
+            <div>
+              {dest} ≈ {terminal} · оценка по расписанию
+            </div>
+          )}
+        </div>
+      )}
       {tab === 0 ? (
         <div className="timeline">
           {race.stops.map((s, i) => {
-            const pred = predictions.data?.find((a) => a.id === s.id)
+            const pred = arrivals.find((a) => a.id === s.id)
+            const behind = i < nextIndex && !upcoming?.approximate
             const times = at(todayTable, s)
             const time = times.find((t) => minutes(t) >= nowM) ?? at(nextTable, s)[0]
             return (
               <button
                 className={
-                  (stop.id === s.id ? 'chosen ' : '') + (s === first ? 'first' : s === last ? 'last' : '')
+                  (stop.id === s.id ? 'chosen ' : '') +
+                  (behind ? 'passed ' : '') +
+                  (s === first ? 'first' : s === last ? 'last' : '')
                 }
                 key={i}
                 onClick={() => choose(s)}
@@ -371,16 +417,24 @@ export function RoutePanel({
                 <time
                   className={pred ? 'green' : ''}
                   title={
-                    pred
-                      ? 'Прогноз'
-                      : time
-                        ? times.some((t) => minutes(t) >= nowM)
-                          ? 'Сегодня'
-                          : 'Завтра'
-                        : 'Нет данных'
+                    behind
+                      ? 'Позади по данным рейса'
+                      : pred
+                        ? 'Прогноз'
+                        : time
+                          ? times.some((t) => minutes(t) >= nowM)
+                            ? 'Сегодня'
+                            : 'Завтра'
+                          : 'Нет данных'
                   }
                 >
-                  {pred?.time || time || '—'}
+                  {pred
+                    ? (pred.approximate ? '≈ ' : '') + pred.time
+                    : behind
+                      ? 'Позади'
+                      : s === last && terminal
+                        ? '≈ ' + terminal
+                        : time || '—'}
                 </time>
               </button>
             )

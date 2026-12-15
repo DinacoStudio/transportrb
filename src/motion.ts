@@ -120,13 +120,15 @@ export class VehicleMarkers {
     const duration =
       jump || distance < 2
         ? 0
-        : forecast || e.motion?.forecast
-          ? Math.min(2800, 800 + distance * 5)
-          : Math.min(
-              8000,
-              Math.max(1200, (distance * 1000) / Math.max(6, (unit.speed || 0) / 3.6)),
-              elapsed ? elapsed * 900 : 5000,
-            )
+        : unit.speed === 0
+          ? 1100
+          : forecast || e.motion?.forecast
+            ? Math.min(2800, 800 + distance * 5)
+            : Math.min(
+                8000,
+                Math.max(1200, (distance * 1000) / Math.max(6, (unit.speed || 0) / 3.6)),
+                elapsed ? elapsed * 900 : 5000,
+              )
     const end = forecast ? estimate(forecast, now) : (track?.locate(unit, undefined, prior) ?? -1)
     const begin = duration ? (prior ?? track?.locate(from, undefined, end) ?? -1) : end
     const onTrack = begin >= 0 && end >= 0 && Math.abs(end - begin) <= distance * 2 + 55

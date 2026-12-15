@@ -349,6 +349,89 @@ test('Параметры карты сохраняются на устройст
   assert.equal(await p.locator('html').getAttribute('data-theme'), 'dark')
   assert.equal(await p.locator('.hide-direction').count(), 0)
 })
+test('Сохранённый 595 показывает текущий рейс после Кандров и более свежий GPS', async (t) => {
+  const p = await phone(t)
+  await p.clock.install({ time: new Date('2026-12-15T01:57:00Z') })
+  const unit = {
+    lat: 54.6468,
+    lng: 54.57222,
+    plate: 'TEST',
+    id: '1-999',
+    route: '273',
+    num: '595',
+    type: 1,
+    code: 'A',
+    from: 'Туймазы',
+    to: 'Уфа',
+    speed: 76,
+    time: '06:56:40',
+    course: 75,
+  }
+  const rows = [
+    { name: 'Старые Санны', id: '2456', time: '07:04', now: '06:57:00' },
+    { name: 'Первомайский', id: '2458', time: '07:08', now: '06:57:00' },
+    { name: 'Кашкалаши', id: '1889', time: '07:38', now: '06:57:00' },
+  ]
+  await p.addInitScript(() => localStorage.setItem('saved', '["r273"]'))
+  await p.route('**/api/**', async (r) => {
+    const name = new URL(r.request().url()).pathname.split('/')[2]
+    if (['fleet', 'live', 'forecast', 'vehicle', 'schedule'].includes(name)) {
+      const json =
+        name === 'live'
+          ? [unit]
+          : name === 'fleet'
+            ? [{ ...unit, time: '06:51:01', speed: 0 }]
+            : name === 'vehicle'
+              ? rows
+              : []
+      return r.fulfill({ json })
+    }
+    return r.continue()
+  })
+  await ready(p)
+  await click(p, 'Избранное')
+  await p.locator('.trip-stop', { hasText: 'Старые Санны' }).waitFor()
+  assert.match(await p.locator('.trip-preview').innerText(), /Через 7 мин/)
+  assert.match(await p.locator('.gps-status').innerText(), /06:56:40/)
+  assert.match(await p.locator('.trip-end').innerText(), /08:47/)
+  await click(p, 'На карте')
+  await p.locator('.vehicle.current').waitFor({ state: 'attached' })
+  await p.locator('.eta-metrics small', { hasText: '07:04' }).waitFor()
+  assert.equal(await p.getByLabel('Моя остановка').inputValue(), '2456')
+  rows.shift()
+  await click(p, 'Обновить данные')
+  await p.locator('.eta-metrics small', { hasText: '07:08' }).waitFor()
+  assert.equal(await p.getByLabel('Моя остановка').inputValue(), '2458')
+  await p.getByLabel('Моя остановка').selectOption('2555')
+  await click(p, 'Обновить данные')
+  await p.locator('.eta-metrics small', { hasText: 'Следующий рейс' }).waitFor()
+  assert.equal(await p.getByLabel('Моя остановка').inputValue(), '2555')
+  await p.locator('.trip-next', { hasText: 'Первомайский' }).waitFor()
+})
+test('Геолокация телефона повторяет запрос при временно недоступном GPS', async (t) => {
+  const p = await phone(t)
+  await p.addInitScript(() => {
+    Object.defineProperty(navigator, 'geolocation', {
+      value: {
+        watchPosition: (_, fail) => {
+          setTimeout(() => fail({ code: 2 }), 20)
+          return 123
+        },
+        clearWatch: () => {},
+        getCurrentPosition: (success, _, opts) => {
+          if (!opts.enableHighAccuracy)
+            success({ coords: { latitude: 54.55, longitude: 54.11, accuracy: 80 } })
+        },
+      },
+    })
+  })
+  await ready(p)
+  await click(p, 'Где я')
+  await p.locator('.my-location').waitFor({ state: 'attached' })
+  await p.locator('.toast', { hasText: 'приблизительное' }).waitFor()
+  await p.locator('.where button').first().click()
+  await p.locator('.my-location').waitFor({ state: 'detached' })
+})
 test('Межгород и городской транспорт в браузере', async (t) => {
   const p = await phone(t)
   await ready(p)

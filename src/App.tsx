@@ -20,6 +20,8 @@ import {
 import '@fontsource-variable/manrope'
 import starter from '../data/595.json'
 import { TransitMap } from './TransitMap'
+import { FavoriteRoute } from './FavoriteRoute'
+import { routeFleet } from './trips'
 import { Settings, preferences, storageKey, type Preferences } from './Settings'
 import { Badge, Failure, Favorite, Loading, RoutePanel } from './RoutePanel'
 import {
@@ -147,7 +149,7 @@ export default function App() {
   const noPositions = choice ? !!fleet.error && (!prefs.others || !!live.error) : !!live.error
   const vehicles = live.data || noUnits
   const selectedUnits = useMemo(
-    () => fleet.data ?? vehicles.filter((v) => v.route === choice?.route),
+    () => routeFleet(choice?.route, fleet.data, vehicles),
     [fleet.data, vehicles, choice?.route],
   )
   const others = useMemo(
@@ -205,12 +207,14 @@ export default function App() {
       say('Не удалось сохранить в браузере')
     }
   }
-  const showUnit = (u: Unit) => {
+  const showUnit = (u: Unit, target?: string) => {
+    const same = choice?.route === u.route && choice.code === u.code
     const c = {
       route: u.route,
       code: u.code,
       unit: u.id,
-      stop: choice?.route === u.route && choice.code === u.code ? stop?.id : undefined,
+      stop: target ?? (same ? stop?.id : undefined),
+      followNext: !target && (!same || choice?.followNext),
     }
     if (choice?.route === u.route) choose(c)
     else go({ screen: 'route', choice: c })
@@ -342,6 +346,19 @@ export default function App() {
     </button>
   )
   const renderRoute = (r: Route) => {
+    if (screen === 'fav')
+      return (
+        <FavoriteRoute
+          key={r.id}
+          route={r}
+          now={now}
+          rev={rev}
+          live={vehicles}
+          favorite={() => toggle('r' + r.id)}
+          open={() => openRoute(r.id)}
+          track={showUnit}
+        />
+      )
     const count = counts.get(r.id) || 0
     return (
       <div key={r.id} className="list-row">
@@ -678,7 +695,7 @@ export default function App() {
           toggle={() => toggle('r' + choice.route)}
           back={back}
           change={choose}
-          autoStop={!choice.stop}
+          autoStop={!choice.stop || !!choice.followNext}
           share={share}
           stopPage={openStop}
           failed={noPositions}
@@ -790,7 +807,7 @@ export default function App() {
           onUnit={showUnit}
           offline={noPositions}
           onStop={(s) => {
-            if (choice) choose({ ...choice, stop: s.id })
+            if (choice) choose({ ...choice, stop: s.id, followNext: false })
             else openStop(s)
             setSheet(1)
           }}

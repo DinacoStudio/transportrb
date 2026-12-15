@@ -36,7 +36,9 @@ export const api = async ({ pathname, searchParams: q }, loadDirectory) => {
     return cached(pathname, 12, async () =>
       (await read('getUnitArrive', { u_id: id })).map((a) => ({
         name: a.st_title,
-        id: a.st_id,
+          id: String(a.st_id),
+          route: String(a.mr_id),
+          code: a.rl_racetype,
         time: a.ta_arrivetime,
         now: a.ta_systime,
       })),
@@ -55,7 +57,7 @@ export const api = async ({ pathname, searchParams: q }, loadDirectory) => {
     case 'forecast':
       return cached(pathname, 12, async () =>
         (await read('getStopArrive', { st_id: id })).map((a) => ({
-          route: a.mr_id,
+          route: String(a.mr_id),
           num: a.mr_num,
           type: +a.tt_id,
           to: a.laststation_title,

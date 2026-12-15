@@ -41,10 +41,16 @@ export type Forecast = Arrival & {
   code: string
   accessible: boolean
 }
-export type Prediction = Arrival & { id: string; name: string }
+export type Prediction = Arrival & {
+  id: string
+  name: string
+  route?: string
+  code?: string
+  approximate?: boolean
+}
 export type Timetable = { id: string; name: string; times: string[] }
 export type TripPart = { route: Route; code: string; from: Stop; to: Stop; n: number }
-export type Choice = { route: string; code?: string; stop?: string; unit?: string }
+export type Choice = { route: string; code?: string; stop?: string; unit?: string; followNext?: boolean }
 export const types = ['Все', 'Автобус', 'Троллейбус', 'Трамвай']
 export const DEFAULT: Choice = { route: '273', code: 'A', stop: '2555' }
 export const intercity = (num: string) => parseInt(num) >= 310
@@ -93,7 +99,19 @@ export function useApi<T>(key: string | undefined, interval = 0, rev = 0) {
         const res = await fetch('/api/' + key, { signal: signal.signal })
         if (!res.ok) throw Error()
         const data = await res.json()
-        if (!cancelled) set({ key, data, at: Date.now() })
+        if (!cancelled) {
+          const at = Date.now()
+          // A manual refresh can deliver the same geometry after a newer GPS fix.
+          // Keep the existing path so it doesn't restart the correction animation.
+          set((prev) => {
+            const unchanged =
+              key?.startsWith('route/') &&
+              prev.key === key &&
+              prev.data &&
+              JSON.stringify(data) === JSON.stringify(prev.data)
+            return { key, data: unchanged ? prev.data : data, at }
+          })
+        }
       } catch {
         if (!cancelled) set({ key, error: true })
       }

@@ -398,21 +398,45 @@ export function TransitMap(p: Props) {
       return p.notify('Геолокация доступна по HTTPS или на localhost')
     setLocating(true)
     let first = true
+    // Some mobile browsers report POSITION_UNAVAILABLE before a high-accuracy fix.
+    // Keep the high-accuracy watch and accept a network fix while waiting.
+    let fallbackPending = false
+    const success = ({ coords }: GeolocationPosition) => {
+      if (watch !== tracking.current) return
+      const point = { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy }
+      window.clearTimeout(interrupted.current)
+      interrupted.current = undefined
+      setLocating(false)
+      setMe(point)
+      latest.current.locate(point)
+      if (first) latest.current.showMap()
+      if (first || personalFocus.current) centerOnMe(point, first)
+      first = false
+    }
     const watch = navigator.geolocation.watchPosition(
-      ({ coords }) => {
-        if (watch !== tracking.current) return
-        const point = { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy }
-        window.clearTimeout(interrupted.current)
-        interrupted.current = undefined
-        setLocating(false)
-        setMe(point)
-        latest.current.locate(point)
-        if (first) latest.current.showMap()
-        if (first || personalFocus.current) centerOnMe(point, first)
-        first = false
-      },
+      success,
       (error) => {
         if (watch !== tracking.current) return
+        if (first && error.code !== 1) {
+          if (fallbackPending) return
+          fallbackPending = true
+          navigator.geolocation.getCurrentPosition(
+            (position) => {
+              if (!first || watch !== tracking.current) return
+              success(position)
+              latest.current.notify(
+                'Местоположение приблизительное · точность до ' + Math.ceil(position.coords.accuracy) + ' м',
+              )
+            },
+            () => {
+              if (!first || watch !== tracking.current) return
+              stopTracking()
+              latest.current.notify('Не удалось определить место. Проверь геолокацию на телефоне.')
+            },
+            { timeout: 8000, maximumAge: 15000, enableHighAccuracy: false },
+          )
+          return
+        }
         // Changes between Wi-Fi and GPS can transiently report POSITION_UNAVAILABLE.
         if (!first && error.code !== 1) {
           interrupted.current ??= window.setTimeout(() => {

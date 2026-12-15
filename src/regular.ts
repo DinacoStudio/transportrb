@@ -1,6 +1,6 @@
 // Regular scheduled runs, checked on 14.12.2026 against the station's individual trip pages.
 // Missing or contradictory times are left blank. Never used as vehicle positions.
-import type { Timetable } from './data'
+import { minutes, type Prediction, type Timetable } from './data'
 export const station = 'https://xn----7sbafca9axlzb3ar7k.xn--p1ai/kp-kandry/raspisanie-avtobusov/'
 const runs = {
   A: {
@@ -25,11 +25,30 @@ export function regular(code: string, date: string): Timetable[] {
   if (!run) return []
   const dow = String(new Date(date + 'T12:00Z').getUTCDay())
   const trips = run.trips.filter(([days]) => days.includes(dow))
-  return run.ids
-    .split(' ')
-    .map((id, i) => ({
-      id,
-      name: '',
-      times: trips.map((t) => t[1].split(' ')[i]).filter((t) => t && t !== '-'),
-    }))
+  return run.ids.split(' ').map((id, i) => ({
+    id,
+    name: '',
+    times: trips.map((t) => t[1].split(' ')[i]).filter((t) => t && t !== '-'),
+  }))
+}
+
+// Extend only an identifiable 595 run, using scheduled travel time from the
+// last stop for which the portal has supplied a prediction.
+export function terminal595(code: string, date: string, upcoming: Prediction[], last: string) {
+  const run = runs[code as 'A' | 'B']
+  const anchor = upcoming.at(-1)
+  if (!run || !anchor || anchor.approximate || anchor.id === last) return
+  const ids = run.ids.split(' ')
+  const index = ids.indexOf(anchor.id)
+  if (index < 0 || ids.at(-1) !== last) return
+  const dow = String(new Date(date + 'T12:00Z').getUTCDay())
+  const matches = run.trips
+    .filter(([days]) => days.includes(dow))
+    .map(([, row]) => row.split(' '))
+    .filter((times) => times[index] !== '-' && Math.abs(minutes(times[index]) - minutes(anchor.time)) <= 60)
+  if (matches.length !== 1) return
+  const times = matches[0]
+  const arrival = minutes(anchor.time) + minutes(times.at(-1)!) - minutes(times[index])
+  if (!Number.isFinite(arrival) || arrival < 0 || arrival >= 1440) return
+  return String(Math.floor(arrival / 60)).padStart(2, '0') + ':' + String(arrival % 60).padStart(2, '0')
 }
