@@ -40,8 +40,9 @@ import {
   type Timetable,
   type Unit,
 } from './data'
-import { regular, station, terminal595 } from './regular'
-import { gpsStatus, tripStops } from './trips'
+import { regular, station } from './regular'
+import { gpsStatus } from './trips'
+import { sourceLabel, useTrip } from './onward'
 
 export function Badge({ type = 1, num }: { type?: number; num: string }) {
   return (
@@ -150,16 +151,18 @@ export function RoutePanel({
   const vehicle = selected ? mine.find((u) => u.id === selected) : mine[0]
   const alternate = !vehicle && units.find((u) => u.id !== selected)
   const predictions = useApi<Prediction[]>(vehicle ? 'vehicle/' + vehicle.id : undefined, 15000, rev)
-  const arrivals = tripStops(vehicle, race, predictions.data, now)
+  const arrivals = useTrip(vehicle, race, predictions.data, now, mine.length === 1)
   const upcoming = arrivals[0]
   useEffect(() => {
     if (autoStop && upcoming && stop.id !== upcoming.id)
       change({ route: route.id, code: race.code, unit: selected, stop: upcoming.id, followNext: true })
   }, [upcoming?.id, autoStop, stop.id])
-  const specific = arrivals.find((a) => a.id === stop.id)
+  const specific = arrivals.find((a) =>
+    a.index === undefined ? a.id === stop.id : a.index === race.stops.indexOf(stop),
+  )
   const atStop = forecast.data?.find((a) => a.route === route.id && a.code === race.code)
   const arrival =
-    specific && !specific.approximate
+    specific && (!specific.approximate || specific.source !== 'speed')
       ? specific
       : ((!selected || mine.length === 1 ? atStop : undefined) ?? specific)
   const approximate = arrival && 'approximate' in arrival && arrival.approximate
@@ -167,9 +170,9 @@ export function RoutePanel({
   const first = race.stops[0],
     last = race.stops.at(-1)!
   const index = race.stops.indexOf(stop)
-  const nextIndex = upcoming ? race.stops.findIndex((s) => s.id === upcoming.id) : -1
+  const nextIndex = upcoming?.index ?? (upcoming ? race.stops.findIndex((s) => s.id === upcoming.id) : -1)
   const passed = nextIndex > index && !upcoming?.approximate
-  const terminal = fallback ? terminal595(race.code, current, arrivals, last.id) : undefined
+  const terminal = arrivals.at(-1)?.id === last.id ? arrivals.at(-1) : undefined
   const dest = pretty(race.to),
     origin = pretty(race.from)
   const switchRace = (other: Race) => {
@@ -279,7 +282,13 @@ export function RoutePanel({
             <span className="grow" />
             <span className="source-tag">
               {arrival ? <Radio size={14} /> : <Clock3 size={14} />}
-              {arrival ? (approximate ? 'По скорости' : 'Прогноз') : plan ? 'По расписанию' : 'Ожидание'}
+              {arrival
+                ? approximate && specific
+                  ? sourceLabel(specific)
+                  : 'Прогноз'
+                : plan
+                  ? 'По расписанию'
+                  : 'Ожидание'}
             </span>
           </div>
           {arrival || plan ? (
@@ -388,15 +397,17 @@ export function RoutePanel({
           {upcoming.approximate ? 'Время по скорости' : 'Прогноз прибытия'} · {vehicle?.plate}
           {terminal && (
             <div>
-              {dest} ≈ {terminal} · оценка по расписанию
+              {dest} · {terminal.approximate ? '≈ ' : ''}
+              {terminal.time}
             </div>
           )}
+          {arrivals.some((a) => a.approximate) && <div>≈ Расчётное время, уточняется в пути</div>}
         </div>
       )}
       {tab === 0 ? (
         <div className="timeline">
           {race.stops.map((s, i) => {
-            const pred = arrivals.find((a) => a.id === s.id)
+            const pred = arrivals.find((a) => (a.index === undefined ? a.id === s.id : a.index === i))
             const behind = i < nextIndex && !upcoming?.approximate
             const times = at(todayTable, s)
             const time = times.find((t) => minutes(t) >= nowM) ?? at(nextTable, s)[0]
@@ -415,12 +426,12 @@ export function RoutePanel({
                 </span>
                 <span className="stop-title">{stopName(s.name)}</span>
                 <time
-                  className={pred ? 'green' : ''}
+                  className={pred ? (pred.approximate ? 'calculated' : 'green') : ''}
                   title={
                     behind
                       ? 'Позади по данным рейса'
                       : pred
-                        ? 'Прогноз'
+                        ? sourceLabel(pred)
                         : time
                           ? times.some((t) => minutes(t) >= nowM)
                             ? 'Сегодня'
@@ -428,13 +439,7 @@ export function RoutePanel({
                           : 'Нет данных'
                   }
                 >
-                  {pred
-                    ? (pred.approximate ? '≈ ' : '') + pred.time
-                    : behind
-                      ? 'Позади'
-                      : s === last && terminal
-                        ? '≈ ' + terminal
-                        : time || '—'}
+                  {pred ? (pred.approximate ? '≈ ' : '') + pred.time : behind ? 'Позади' : time || '—'}
                 </time>
               </button>
             )

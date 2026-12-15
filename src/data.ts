@@ -47,6 +47,8 @@ export type Prediction = Arrival & {
   route?: string
   code?: string
   approximate?: boolean
+  source?: 'speed' | 'schedule' | 'stop' | 'distance'
+  index?: number
 }
 export type Timetable = { id: string; name: string; times: string[] }
 export type TripPart = { route: Route; code: string; from: Stop; to: Stop; n: number }
@@ -85,10 +87,10 @@ export function eta(a: Arrival, now: number) {
   if (m < -720) m += 1440
   return waitTime(m)
 }
-export function useApi<T>(key: string | undefined, interval = 0, rev = 0) {
+export function useApi<T>(key: string | undefined, interval = 0, rev = 0, enabled = true) {
   const [state, set] = useState<{ key?: string; data?: T; error?: boolean; at?: number }>({})
   useEffect(() => {
-    if (!key) return
+    if (!key || !enabled) return
     let cancelled = false,
       busy = false
     const signal = new AbortController()
@@ -129,7 +131,7 @@ export function useApi<T>(key: string | undefined, interval = 0, rev = 0) {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [key, interval, rev])
+  }, [key, interval, rev, enabled])
   const result = state.key === key && key ? state : {}
   return { ...result, loading: !!key && !result.data && !result.error }
 }

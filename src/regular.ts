@@ -32,23 +32,22 @@ export function regular(code: string, date: string): Timetable[] {
   }))
 }
 
-// Extend only an identifiable 595 run, using scheduled travel time from the
-// last stop for which the portal has supplied a prediction.
-export function terminal595(code: string, date: string, upcoming: Prediction[], last: string) {
+// Match one published run, preserving blank times for unscheduled stops.
+export function schedule595(code: string, date: string, upcoming: Prediction[]) {
   const run = runs[code as 'A' | 'B']
-  const anchor = upcoming.at(-1)
-  if (!run || !anchor || anchor.approximate || anchor.id === last) return
+  if (!run) return
   const ids = run.ids.split(' ')
-  const index = ids.indexOf(anchor.id)
-  if (index < 0 || ids.at(-1) !== last) return
   const dow = String(new Date(date + 'T12:00Z').getUTCDay())
   const matches = run.trips
     .filter(([days]) => days.includes(dow))
     .map(([, row]) => row.split(' '))
-    .filter((times) => times[index] !== '-' && Math.abs(minutes(times[index]) - minutes(anchor.time)) <= 60)
+    .filter((times) =>
+      upcoming.some((a) => {
+        const time = times[ids.indexOf(a.id)]
+        return time && time !== '-' && Math.abs(minutes(time) - minutes(a.time)) <= 60
+      }),
+    )
   if (matches.length !== 1) return
   const times = matches[0]
-  const arrival = minutes(anchor.time) + minutes(times.at(-1)!) - minutes(times[index])
-  if (!Number.isFinite(arrival) || arrival < 0 || arrival >= 1440) return
-  return String(Math.floor(arrival / 60)).padStart(2, '0') + ':' + String(arrival % 60).padStart(2, '0')
+  return new Map(ids.map((id, i) => [id, minutes(times[i])]))
 }

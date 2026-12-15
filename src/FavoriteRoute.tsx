@@ -1,19 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, LocateFixed, Radio } from 'lucide-react'
 import { Badge, Favorite } from './RoutePanel'
-import {
-  day,
-  eta,
-  pretty,
-  stopName,
-  useApi,
-  type Detail,
-  type Prediction,
-  type Route,
-  type Unit,
-} from './data'
-import { terminal595 } from './regular'
-import { gpsStatus, routeFleet, tripStops } from './trips'
+import { eta, pretty, stopName, useApi, type Detail, type Prediction, type Route, type Unit } from './data'
+import { sourceLabel, useTrip } from './onward'
+import { gpsStatus, routeFleet } from './trips'
 import starter from '../data/595.json'
 import './trips.css'
 
@@ -38,20 +28,21 @@ export function FavoriteRoute({ route, live, now, rev, favorite, open, track }: 
     observer.observe(ref.current!)
     return () => observer.disconnect()
   }, [])
-  const fleet = useApi<Unit[]>(visible ? 'fleet/' + route.id : undefined, 10000, rev)
+  // Keep the list height stable when a long trip scrolls out of view.
+  const fleet = useApi<Unit[]>('fleet/' + route.id, 10000, rev, visible)
   const units = routeFleet(route.id, fleet.data, live)
   const vehicle = units.find((u) => u.id === selected) ?? units[0]
-  const arrivals = useApi<Prediction[]>(visible && vehicle ? 'vehicle/' + vehicle.id : undefined, 15000, rev)
+  const arrivals = useApi<Prediction[]>(vehicle ? 'vehicle/' + vehicle.id : undefined, 15000, rev, visible)
   const fallback = route.id === '273' ? (starter as Detail) : undefined
-  const detail = useApi<Detail>(
-    visible && !fallback && vehicle && arrivals.data?.length === 0 ? 'route/' + route.id : undefined,
-    0,
-    rev,
+  const detail = useApi<Detail>(vehicle ? 'route/' + route.id : undefined, 0, rev, visible)
+  const race = (detail.data ?? fallback)?.races.find((r) => r.code === vehicle?.code)
+  const rows = useTrip(
+    vehicle,
+    race,
+    arrivals.data,
+    now,
+    visible && units.filter((u) => u.code === vehicle?.code).length === 1,
   )
-  const race = (fallback ?? detail.data)?.races.find((r) => r.code === vehicle?.code)
-  const rows = tripStops(vehicle, race, arrivals.data, now)
-  const terminal =
-    fallback && race ? terminal595(race.code, day(now), rows, race.stops.at(-1)!.id) : undefined
   const first = rows[0]
   return (
     <div ref={ref} className="saved-route">
@@ -104,21 +95,26 @@ export function FavoriteRoute({ route, live, now, rev, favorite, open, track }: 
                 <b>{first.approximate ? 'Оценка по скорости' : 'Прогноз прибытия'}</b>
                 <strong>{eta(first, now)}</strong>
               </div>
-              {rows.slice(0, 5).map((a, i) => (
-                <button className="trip-stop" key={a.id + '-' + i} onClick={() => track(vehicle, a.id)}>
+              {rows.some((a) => a.approximate) && (
+                <small className="trip-key">≈ Расчётное время, уточняется в пути</small>
+              )}
+              {rows.map((a, i) => (
+                <button
+                  className={
+                    'trip-stop' +
+                    (a.index !== undefined && a.index === (race?.stops.length ?? 0) - 1 ? ' trip-end' : '') +
+                    (a.approximate ? ' calculated' : '')
+                  }
+                  key={a.id + '-' + i}
+                  onClick={() => track(vehicle, a.id)}
+                >
                   <span>{stopName(a.name)}</span>
-                  <time>
+                  <time title={sourceLabel(a)}>
                     {a.approximate ? '≈ ' : ''}
                     {a.time}
                   </time>
                 </button>
               ))}
-              {terminal && (
-                <div className="trip-end">
-                  <span>{pretty(vehicle.to)} · оценка по расписанию</span>
-                  <b>≈ {terminal}</b>
-                </div>
-              )}
             </>
           ) : (
             <div className="trip-pending">

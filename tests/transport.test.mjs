@@ -137,7 +137,10 @@ test('Нет машины — плановое время. Прогноз при
   const pos = await p.locator('.vehicle.current div').boundingBox()
   assert.ok(pos.x > 50 && pos.x < 300 && pos.y > 65 && pos.y < 400)
   await p.getByLabel('Моя остановка').selectOption('2481')
-  await p.locator('.eta-metrics small', { hasText: '06:42' }).waitFor()
+  // The prediction for Kandry is nine minutes ahead of schedule, so the
+  // selected trip reaches Starye Bogady at about 06:33 instead of 06:42.
+  await p.locator('.eta-metrics small', { hasText: 'Ориентировочно к 06:33' }).waitFor()
+  assert.match(await p.locator('.source-tag').innerText(), /По расписанию рейса/)
 })
 test('Один GPS-маркер плавно проходит между точками и останавливается на последней', async (t) => {
   const p = await phone(t)
@@ -394,6 +397,9 @@ test('Сохранённый 595 показывает текущий рейс п
   assert.match(await p.locator('.trip-preview').innerText(), /Через 7 мин/)
   assert.match(await p.locator('.gps-status').innerText(), /06:56:40/)
   assert.match(await p.locator('.trip-end').innerText(), /08:47/)
+  assert.equal(await p.locator('.trip-stop').count(), 9)
+  assert.match(await p.locator('.trip-stop', { hasText: 'Чишмы' }).innerText(), /≈ 07:56/)
+  assert.match(await p.locator('.trip-stop', { hasText: 'Дёма' }).innerText(), /≈ 08:/)
   await click(p, 'На карте')
   await p.locator('.vehicle.current').waitFor({ state: 'attached' })
   await p.locator('.eta-metrics small', { hasText: '07:04' }).waitFor()
@@ -407,6 +413,63 @@ test('Сохранённый 595 показывает текущий рейс п
   await p.locator('.eta-metrics small', { hasText: 'Следующий рейс' }).waitFor()
   assert.equal(await p.getByLabel('Моя остановка').inputValue(), '2555')
   await p.locator('.trip-next', { hasText: 'Первомайский' }).waitFor()
+})
+test('За пятью прогнозами идут все остановки до конечной с учётом направления и полуночи', async (t) => {
+  const p = await phone(t)
+  await p.clock.install({ time: new Date('2026-12-15T18:45:00Z') })
+  const unit = {
+    lat: 54.55,
+    lng: 54.02,
+    plate: 'TEST',
+    id: '1-999',
+    route: '278',
+    num: '1',
+    type: 1,
+    code: 'B',
+    from: 'Начало',
+    to: 'Конечная',
+    speed: 22,
+    time: '23:44:55',
+    course: 90,
+  }
+  const stops = Array.from({ length: 10 }, (_, i) => ({
+    id: String(300 + i),
+    name: i === 9 ? 'Конечная' : 'Пункт ' + i,
+    lat: 54.55,
+    lng: 54.02 + i * 0.01,
+  }))
+  const race = { code: 'B', from: unit.from, to: unit.to, stops, path: stops.map((s) => [s.lat, s.lng]) }
+  const route = { id: '278', num: '1', name: 'Тест', type: 1, races: [race] }
+  const rows = stops
+    .slice(1, 6)
+    .map((s, i) => ({ ...s, route: unit.route, code: 'B', time: '23:' + (48 + i * 2), now: '23:45:00' }))
+  const directory = JSON.parse(await readFile('data/all.json', 'utf8'))
+  await p.addInitScript(() => localStorage.setItem('saved', '["r278"]'))
+  await p.route('**/api/**', async (request) => {
+    const [, , name, id] = new URL(request.request().url()).pathname.split('/')
+    let json = []
+    if (name === 'directory') json = { ...directory, stops: Object.values(directory.stops) }
+    if (name === 'vehicle') json = rows
+    if (name === 'live' || name === 'fleet') json = [unit]
+    if (name === 'route') json = route
+    if (name === 'forecast' && id === '309')
+      json = [
+        { route: '278', code: 'A', time: '23:57', now: '23:45:00' },
+        { route: '278', code: 'B', time: '00:06', now: '23:45:00' },
+      ]
+    await request.fulfill({ json })
+  })
+  await p.goto('/?map')
+  await click(p, 'Избранное')
+  await p.locator('.trip-end', { hasText: '00:06' }).waitFor()
+  assert.equal(await p.locator('.trip-stop').count(), 9)
+  assert.equal(await p.locator('.trip-stop.calculated').count(), 4)
+  assert.equal(await p.locator('.trip-stop time').nth(4).innerText(), '23:56')
+  await p.locator('.trip-end').click()
+  await p.locator('.eta-metrics small', { hasText: '00:06' }).waitFor()
+  assert.match(await p.locator('.eta-metrics b').innerText(), /21 мин/)
+  assert.equal(await p.locator('.timeline .calculated').count(), 4)
+  assert.equal(await p.locator('.timeline .passed').count(), 1)
 })
 test('Геолокация телефона повторяет запрос при временно недоступном GPS', async (t) => {
   const p = await phone(t)

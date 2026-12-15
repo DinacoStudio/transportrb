@@ -54,8 +54,7 @@
   min-height: 38px;
   text-align: left;
 }
-.trip-stop time,
-.trip-end b {
+.trip-stop time {
   white-space: nowrap;
   font-weight: 800;
 }
@@ -77,11 +76,24 @@
   box-shadow: 0 0 0 4px #0fbc8a20;
 }
 .trip-end {
-  padding-top: 10px;
-  margin-top: 6px;
+  padding-top: 5px;
+  margin-top: 4px;
   border-top: 1px solid var(--edge);
-  color: var(--muted);
+  font-weight: 800;
+}
+.trip-end span:before {
+  background: var(--blue);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 17%, transparent);
+}
+.trip-key {
+  display: block;
   font-size: 12px;
+  margin: 2px 0 6px;
+  color: var(--muted);
+}
+.trip-stop.calculated time,
+.timeline time.calculated {
+  color: var(--blue);
 }
 .gps-status,
 .trip-pending {
